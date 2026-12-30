@@ -1,4 +1,6 @@
 import { parseSshKeys } from '../utils/sshKeys.js'
+import { installConfigFiles } from './install.js'
+import { hasWifi, kernelArgs, networkKeyfiles } from './network.js'
 import { canEnable, isQuadlet, withNewline } from './units.js'
 
 export function generateButane(config) {
@@ -16,6 +18,9 @@ export function generateButane(config) {
   const systemd = generateSystemd(config)
   if (systemd) doc.systemd = systemd
 
+  const kargs = kernelArgs(config)
+  if (kargs.length) doc.kernel_arguments = { should_exist: kargs }
+
   return header(config) + toYaml(doc)
 }
 
@@ -28,6 +33,8 @@ function header(config) {
     ['enabled services', config.enabledServices?.length],
     ['firewall rules', config.firewall?.services.length || config.firewall?.ports.length],
     ['extensions', config.extensions?.length || config.customExtensions?.trim()],
+    ['the packages that Wi-Fi needs', hasWifi(config)],
+    ['bootc install config', installConfigFiles(config).length],
   ].filter(([, isSet]) => isSet).map(([name]) => name)
 
   const lines = [
@@ -58,8 +65,8 @@ function generatePasswd(config) {
 
 function identityFiles(config) {
   const files = []
-  const add = (path, contents) => files.push({
-    path, contents: withNewline(contents), mode: 0o644, overwrite: true,
+  const add = (path, contents, mode = 0o644) => files.push({
+    path, contents: withNewline(contents), mode, overwrite: true,
   })
 
   if (config.hostname) add('/etc/hostname', config.hostname)
@@ -68,6 +75,9 @@ function identityFiles(config) {
   if (config.logoMode === 'text' && config.logoText?.trim()) add('/etc/issue.d/logo.issue', config.logoText)
   for (const unit of config.systemdUnits || []) {
     if (isQuadlet(unit.name) && unit.contents) add(`/etc/containers/systemd/${unit.name}`, unit.contents)
+  }
+  for (const file of networkKeyfiles(config)) {
+    add(`/etc/NetworkManager/system-connections/${file.name}`, file.contents, 0o600)
   }
   return files
 }

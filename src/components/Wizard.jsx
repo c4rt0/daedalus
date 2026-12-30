@@ -3,10 +3,12 @@ import StepNavigation from './StepNavigation'
 import BaseImageStep from './steps/BaseImageStep'
 import IdentityStep from './steps/IdentityStep'
 import UsersStep from './steps/UsersStep'
+import NetworkingStep from './steps/NetworkingStep'
 import BrandingStep from './steps/BrandingStep'
 import PackagesStep from './steps/PackagesStep'
 import ConfigStep from './steps/ConfigStep'
 import SystemdStep from './steps/SystemdStep'
+import KernelStep from './steps/KernelStep'
 import UpdatesStep from './steps/UpdatesStep'
 import ExtensionsStep from './steps/ExtensionsStep'
 import ReviewStep from './steps/ReviewStep'
@@ -17,8 +19,10 @@ const steps = [
   UsersStep,
   PackagesStep,
   ConfigStep,
+  NetworkingStep,
   BrandingStep,
   SystemdStep,
+  KernelStep,
   UpdatesStep,
   ExtensionsStep,
   ReviewStep,

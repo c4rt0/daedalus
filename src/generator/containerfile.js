@@ -1,5 +1,7 @@
 import { extensionRepo } from '../data/extensions.js'
 import { parseSshKeys } from '../utils/sshKeys.js'
+import { installConfigFiles } from './install.js'
+import { hasWifi, kernelArgs, networkKeyfiles } from './network.js'
 import { canEnable, isQuadlet } from './units.js'
 
 export function generateContainerfile(config) {
@@ -14,6 +16,9 @@ export function generateContainerfile(config) {
     generateUnits(config),
     generateServices(config),
     generateFirewall(config),
+    generateNetwork(config),
+    generateKernelArgs(config),
+    generateInstallConfig(config),
     generateUsers(config),
     generateAutoUpdates(config),
     generateExtensions(config),
@@ -44,7 +49,7 @@ function generateLabels(config) {
 function generateHostname(config) {
   if (!config.hostname) return null
   // Not RUN: builders mount their own /etc/hostname during RUN, so the write would be lost.
-  return `COPY <<'EOF' /etc/hostname\n${config.hostname}\nEOF`
+  return copyFile('/etc/hostname', `${config.hostname}\n`)
 }
 
 function generateTimezone(config) {
@@ -92,6 +97,8 @@ function generatePackages(config) {
     .map(s => s.split('/').pop())
   shells.forEach(s => { if (!allPkgs.includes(s)) allPkgs.push(s) })
   if (hasFirewallRules(config)) allPkgs.push('firewalld')
+  // The base images leave out the firmware for Intel cards. Its package names differ per release.
+  if (hasWifi(config)) allPkgs.push('NetworkManager-wifi', "'iwl*-firmware'")
   if (!allPkgs.length) return null
 
   const unique = [...new Set(allPkgs)].sort()
@@ -125,6 +132,36 @@ function generateFirewall(config) {
   if (!cmds.length) return null
   if (cmds.length === 1) return `RUN ${cmds[0]}`
   return `RUN ${cmds.join(' \\\n    && ')}`
+}
+
+function generateNetwork(config) {
+  // NetworkManager ignores key files that other users can read.
+  return networkKeyfiles(config)
+    .map(f => copyFile(`/usr/lib/NetworkManager/system-connections/${f.name}`, f.contents, '600'))
+    .join('\n\n')
+}
+
+function generateKernelArgs(config) {
+  const args = kernelArgs(config)
+  if (!args.length) return null
+  // A JSON string is also a valid TOML string.
+  const list = args.map(a => `  ${JSON.stringify(a)},\n`).join('')
+  return copyFile('/usr/lib/bootc/kargs.d/50-daedalus.toml', `kargs = [\n${list}]\n`)
+}
+
+function generateInstallConfig(config) {
+  const files = installConfigFiles(config)
+  if (!files.length) return null
+  return [
+    ...files.map(f => copyFile(`/usr/lib/bootc/install/${f.name}`, f.contents)),
+    '# Stop here if bootc cannot read the install config\nRUN bootc install print-configuration',
+  ].join('\n\n')
+}
+
+function copyFile(path, contents, mode) {
+  let end = 'EOF'
+  while (contents.split('\n').includes(end)) end += '_'
+  return `COPY ${mode ? `--chmod=${mode} ` : ''}<<'${end}' ${path}\n${contents}${end}`
 }
 
 function generateUsers(config) {
