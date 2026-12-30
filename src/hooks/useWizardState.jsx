@@ -34,6 +34,10 @@ const initialState = {
   updateInterval: '8h',
   // Networking
   networkConfig: [],
+  // Kernel arguments and bootc install config
+  kernelArgs: '',
+  rootFs: '',
+  installToml: '',
   // Build options
   imageBuilder: 'image-builder',
   // System extensions (sysexts)
@@ -101,6 +105,12 @@ function reducer(state, action) {
       return { ...state, extensions: state.extensions.filter(e => e !== action.payload) }
     case 'ADD_LIST_ITEM':
       return { ...state, [action.field]: [...state[action.field], action.payload] }
+    case 'UPDATE_LIST_ITEM':
+      return {
+        ...state,
+        [action.field]: state[action.field].map((item, i) =>
+          i === action.index ? { ...item, [action.key]: action.value } : item),
+      }
     case 'REMOVE_LIST_ITEM':
       return { ...state, [action.field]: state[action.field].filter((_, i) => i !== action.index) }
     default:

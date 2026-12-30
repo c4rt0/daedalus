@@ -8,7 +8,7 @@ A web wizard for building custom bootable Linux images. Configure packages, user
 
 ## What it does
 
-1. Walk through 10 steps: Base Image, Identity, Users, Packages, Config, Branding, Systemd, Updates, Extensions, Review
+1. Walk through 12 steps: Base Image, Identity, Users, Packages, Config, Networking, Branding, Systemd, Kernel & Install, Updates, Extensions, Review
 2. Download the generated files as a zip (Containerfile + build.sh, plus config.bu for Fedora CoreOS installs)
 3. Run `./build.sh` - it builds the container and creates a bootable disk image
 4. Boot in QEMU, import into Proxmox, or write to USB
@@ -37,6 +37,16 @@ Containerfile → podman build → bootc install to-disk → qcow2
 - **Boot**: `qemu-system-x86_64 -nographic -drive if=virtio,file=disk.qcow2` — serial console, SSH ready
 
 Users and SSH keys are baked into the container image via `useradd` + `~/.ssh/authorized_keys`. No Ignition needed.
+
+## Networking, kernel arguments and install config
+
+| Setting | Containerfile | Butane (Fedora CoreOS) |
+|---------|---------------|------------------------|
+| Network connections | `/usr/lib/NetworkManager/system-connections/*.nmconnection` | `/etc/NetworkManager/system-connections/` |
+| Kernel arguments, including `ip=` | `/usr/lib/bootc/kargs.d/50-daedalus.toml` | `kernel_arguments` |
+| Root filesystem and other install options | `/usr/lib/bootc/install/*.toml` | not used |
+
+Wi-Fi passwords are stored as readable text in the image, so keep such an image private.
 
 ## Supported base images
 

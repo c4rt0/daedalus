@@ -4,9 +4,11 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { gunzipSync } from 'node:zlib'
 import { generateButane } from '../src/generator/butane.js'
 import { generateContainerfile } from '../src/generator/containerfile.js'
 import { generateBuildScript } from '../src/generator/buildscript.js'
+import { connectionProblems, emptyConnection, validConnections } from '../src/utils/network.js'
 import { packagePresets } from '../src/data/packagePresets.js'
 import { canEnable } from '../src/generator/units.js'
 
@@ -38,9 +40,10 @@ function ignition(config) {
 
 function fileText(ign, path) {
   const { source, compression } = ign.storage.files.find(f => f.path === path).contents
-  assert.ok(!compression, 'test value should be short enough to stay uncompressed')
   const [head, data] = source.slice(5).split(/,(.*)/s)
-  return head.endsWith('base64') ? Buffer.from(data, 'base64').toString() : decodeURIComponent(data)
+  if (!head.endsWith('base64')) return decodeURIComponent(data)
+  const bytes = Buffer.from(data, 'base64')
+  return (compression === 'gzip' ? gunzipSync(bytes) : bytes).toString()
 }
 
 test('butane: default config is valid', { skip: noButane }, () => {
@@ -149,6 +152,64 @@ test('containerfile: firewall rules bring firewalld with them', () => {
   assert.match(cf, /dnf install -y firewalld/)
   assert.match(cf, /systemctl enable firewalld/)
   assert.ok(!generateContainerfile(base).includes('firewalld'))
+})
+
+const wired = { ...emptyConnection('ethernet'), name: 'lan' }
+const fixed = { ...wired, iface: 'eth0', method: 'manual', address: '10.1.2.3/20', gateway: '10.1.0.1', dns: '1.1.1.1, 9.9.9.9' }
+const wifi = { ...emptyConnection('wifi'), name: 'home', ssid: ' a;b\\c', password: 'pass\\word' }
+
+test('network: key files reach both outputs, readable only by root', { skip: noButane }, () => {
+  const config = { networkConfig: [fixed, wifi] }
+  const cf = generateContainerfile({ ...base, ...config })
+  const lan = '[connection]\nid=lan\ntype=ethernet\ninterface-name=eth0\n\n[ipv4]\nmethod=manual\naddress1=10.1.2.3/20\ngateway=10.1.0.1\ndns=1.1.1.1;9.9.9.9;\n\n[ipv6]\nmethod=auto\n'
+  assert.ok(cf.includes(`COPY --chmod=600 <<'EOF' /usr/lib/NetworkManager/system-connections/lan.nmconnection\n${lan}EOF\n`))
+  // Checked against nmcli: "\" is doubled once, ";" gets NetworkManager's own escape
+  assert.ok(cf.includes('\nssid=\\sa\\\\;b\\\\c\n') && cf.includes('\npsk=pass\\\\word\n'))
+  assert.match(cf, /dnf install -y \\\n {4}'iwl\*-firmware' \\\n {4}NetworkManager-wifi \\\n/)
+  const ign = ignition(config)
+  assert.equal(fileText(ign, '/etc/NetworkManager/system-connections/lan.nmconnection'), lan)
+  assert.ok(ign.storage.files.every(f => f.mode === 0o600))
+})
+
+test('network: ip= arguments join the typed kernel arguments', { skip: noButane }, () => {
+  const config = {
+    kernelArgs: 'quiet  x="a b"\nquiet',
+    networkConfig: [{ ...fixed, writeAs: 'karg' }, { ...wired, writeAs: 'karg', iface: 'eth1' }],
+  }
+  const want = ['quiet', 'x="a b"', 'ip=10.1.2.3::10.1.0.1:255.255.240.0::eth0:none',
+    'nameserver=1.1.1.1', 'nameserver=9.9.9.9', 'ip=eth1:dhcp']
+  assert.deepEqual(ignition(config).kernelArguments.shouldExist, want)
+  const cf = generateContainerfile({ ...base, ...config })
+  assert.ok(cf.includes(`kargs.d/50-daedalus.toml\nkargs = [\n${want.map(a => `  ${JSON.stringify(a)},\n`).join('')}]\nEOF`))
+  assert.ok(!cf.includes('nmconnection'))
+})
+
+test('network: connections that cannot work are explained and left out', () => {
+  const bad = [
+    { ...wired, name: '' }, { ...wired, name: '../x' }, { ...wired, writeAs: 'karg' },
+    { ...wired, iface: 'much-too-long-name' }, { ...fixed, address: '10.1.2.3' }, { ...fixed, address: '10.1.2.300/24' },
+    { ...fixed, gateway: 'x' }, { ...wired, dns: '1.1.1' }, { ...wifi, ssid: '' }, { ...wifi, password: 'short' },
+  ]
+  for (const c of bad) assert.equal(connectionProblems(c).length, 1, JSON.stringify(c))
+  assert.deepEqual(validConnections({ networkConfig: bad }), [])
+  assert.deepEqual(validConnections({ networkConfig: [wired, fixed] }), [wired], 'same name twice')
+  assert.deepEqual(connectionProblems(wifi), [])
+})
+
+test('install config: written, checked, and not overridden by build.sh', () => {
+  const plain = { ...base, rootFs: 'xfs', installToml: ' ' }
+  assert.ok(!generateContainerfile(plain).includes('/usr/lib/bootc/install'))
+  assert.ok(generateBuildScript(plain).includes('--filesystem xfs'))
+
+  const cf = generateContainerfile({ ...base, rootFs: 'ext4', installToml: '[install]\nEOF' })
+  assert.ok(cf.includes('50-daedalus.toml\n[install.filesystem.root]\ntype = "ext4"\nEOF\n'))
+  assert.ok(cf.includes("COPY <<'EOF_' /usr/lib/bootc/install/60-custom.toml\n[install]\nEOF\nEOF_\n"))
+  assert.match(cf, /^RUN bootc install print-configuration$/m)
+  for (const imageBuilder of ['image-builder', 'bootc-image-builder']) {
+    const script = generateBuildScript({ ...base, rootFs: 'ext4', imageBuilder })
+    assert.equal(spawnSync('bash', ['-n'], { input: script }).status, 0)
+    assert.doesNotMatch(script, /--filesystem|--rootfs/)
+  }
 })
 
 test('build.sh: valid bash with the right login command', () => {

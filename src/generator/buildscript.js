@@ -1,3 +1,4 @@
+import { DEFAULT_ROOT_FS, installConfigFiles } from './install.js'
 import { parseSshKeys } from '../utils/sshKeys.js'
 
 export function generateBuildScript(config) {
@@ -5,6 +6,8 @@ export function generateBuildScript(config) {
   const login = loginUser(config)
 
   const imageBuilder = config.imageBuilder || 'image-builder'
+  // These flags win over the install config in the image, so leave them out when there is one.
+  const rootFs = installConfigFiles(config).length ? null : DEFAULT_ROOT_FS
 
   const sections = [
     header(tag),
@@ -12,8 +15,8 @@ export function generateBuildScript(config) {
     prerequisites(),
     buildImage(),
     formatSelection(imageBuilder),
-    diskImageQcow2(),
-    diskImageOther(imageBuilder),
+    diskImageQcow2(rootFs),
+    diskImageOther(imageBuilder, rootFs),
     doneSection(login),
   ]
 
@@ -111,7 +114,7 @@ do
 done`
 }
 
-function diskImageQcow2() {
+function diskImageQcow2(rootFs) {
   return `if [ "$DISK_TYPE" = "qcow2" ]; then
   info "Generating qcow2 disk image..."
   mkdir -p ./output/qcow2
@@ -125,8 +128,7 @@ function diskImageQcow2() {
     "localhost/$IMAGE_TAG" \\
     bootc install to-disk --via-loopback \\
       --wipe \\
-      --filesystem xfs \\
-      --generic-image \\
+${rootFs ? `      --filesystem ${rootFs} \\\n` : ''}      --generic-image \\
       --skip-fetch-check \\
       --karg console=ttyS0,115200n8 \\
       /output/qcow2/disk.raw
@@ -138,7 +140,7 @@ function diskImageQcow2() {
 fi`
 }
 
-function diskImageOther(imageBuilder) {
+function diskImageOther(imageBuilder, rootFs) {
   if (imageBuilder === 'bootc-image-builder') {
     return `if [ "$DISK_TYPE" != "qcow2" ]; then
   info "Generating $DISK_TYPE disk image..."
@@ -148,7 +150,7 @@ function diskImageOther(imageBuilder) {
     -v /var/lib/containers/storage:/var/lib/containers/storage \\
     -v ./output:/output \\
     quay.io/centos-bootc/bootc-image-builder:latest \\
-    --rootfs xfs --type "$DISK_TYPE" \\
+    ${rootFs ? `--rootfs ${rootFs} ` : ''}--type "$DISK_TYPE" \\
     "localhost/$IMAGE_TAG"
 
   sudo chown -R "$REAL_UID:$REAL_GID" ./output

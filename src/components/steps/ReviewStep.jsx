@@ -1,4 +1,7 @@
 import { useWizard } from '../../hooks/useWizardState'
+import { installConfigFiles } from '../../generator/install'
+import { kernelArgs } from '../../generator/network'
+import { isKarg, validConnections } from '../../utils/network'
 import { parseSshKeys } from '../../utils/sshKeys'
 
 export default function ReviewStep() {
@@ -7,6 +10,10 @@ export default function ReviewStep() {
   const image = state.customBaseImage || state.baseImage
 
   const hasNoLogin = !state.users.some(u => u.name && u.shell !== '/sbin/nologin' && (parseSshKeys(u.sshKeys).length || u.passwordHash))
+
+  const connections = validConnections(state)
+  const leftOut = state.networkConfig.length - connections.length
+  const args = kernelArgs(state)
 
   return (
     <div className="step">
@@ -21,6 +28,13 @@ export default function ReviewStep() {
           with an SSH key or password hash. You won't be able to log into
           the system after deployment. Go back to the <strong>Users</strong> step
           to add credentials.
+        </div>
+      )}
+
+      {leftOut > 0 && (
+        <div className="warning-banner">
+          {leftOut} network connection{leftOut > 1 ? 's are' : ' is'} incomplete
+          and left out. Go back to the <strong>Networking</strong> step to fix it.
         </div>
       )}
 
@@ -68,6 +82,33 @@ export default function ReviewStep() {
         {(state.firewall.services.length > 0 || state.firewall.ports.length > 0) && (
           <ReviewSection title="Firewall">
             {[...state.firewall.services, ...state.firewall.ports].join(', ')}
+          </ReviewSection>
+        )}
+
+        {connections.length > 0 && (
+          <ReviewSection title="Networking">
+            {connections.map((c, i) => (
+              <div key={i}>
+                <strong>{isKarg(c) ? c.iface : c.name}</strong>
+                {' '}({c.type === 'wifi' ? `Wi-Fi ${c.ssid}` : 'wired'}, {c.method === 'manual' ? c.address : 'DHCP'})
+              </div>
+            ))}
+          </ReviewSection>
+        )}
+
+        {args.length > 0 && (
+          <ReviewSection title="Kernel arguments">
+            <div className="package-tags">
+              {args.map(a => <span key={a} className="tag">{a}</span>)}
+            </div>
+          </ReviewSection>
+        )}
+
+        {installConfigFiles(state).length > 0 && (
+          <ReviewSection title="Install config">
+            {installConfigFiles(state).map(f => (
+              <pre key={f.name} className="review-motd">{f.contents}</pre>
+            ))}
           </ReviewSection>
         )}
 

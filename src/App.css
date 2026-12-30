@@ -1289,3 +1289,17 @@ button:focus:not(:focus-visible) {
     opacity: 1;
   }
 }
+
+/* --- Networking --- */
+.button-row {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.problem-list {
+  margin: 0.25rem 0 0 1.1rem;
+}
+
+.form-hint a {
+  color: var(--accent);
+}
