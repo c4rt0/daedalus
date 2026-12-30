@@ -1,9 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { generateButane } from '../src/generator/butane.js'
 import { generateContainerfile } from '../src/generator/containerfile.js'
 import { generateBuildScript } from '../src/generator/buildscript.js'
+import { packagePresets } from '../src/data/packagePresets.js'
+import { canEnable } from '../src/generator/units.js'
 
 const KEYS = [
   'ssh-ed25519 AAAAC3Nz a@b',
@@ -97,6 +102,41 @@ test('containerfile: extensions come from the right catalog and fail loudly', ()
   assert.ok(cf.includes('extensions.fcos.fr/fedora/htop.conf'))
   assert.ok(cf.includes('fedora/mystery.conf') && cf.includes('community/mystery.conf'))
   assert.ok(!/curl (?!-f)/.test(cf))
+})
+
+test('containerfile: one failing extension does not stop the others', () => {
+  const cf = generateContainerfile({ ...base, extensions: ['bad', 'htop'] })
+  const start = cf.indexOf("printf '%s\\n'")
+  const script = spawnSync('bash', ['-c', cf.slice(start, cf.indexOf('> /usr/local/bin', start))], { encoding: 'utf8' }).stdout
+  const run = (missing) => {
+    const dir = mkdtempSync(join(tmpdir(), 'sysext-'))
+    const stubs = `systemctl() { echo "systemctl $*"; }; touch() { echo done-file; }
+      update() { echo "$1"; ext="\${1#--component=}"; [ "$ext" = "${missing}" ] || : > "${dir}/$ext.raw"; }\n`
+    const body = script.replace('/usr/lib/systemd/systemd-sysupdate', '').replaceAll('/var/lib/extensions', dir)
+    const result = spawnSync('bash', ['-c', stubs + body], { encoding: 'utf8' })
+    rmSync(dir, { recursive: true })
+    return result
+  }
+  const partial = run('bad')
+  assert.equal(partial.status, 1)
+  assert.equal(partial.stdout, '--component=bad\n--component=htop\nsystemctl restart systemd-sysext\n')
+  assert.match(partial.stderr, /Could not install extension bad/)
+  const ok = run('none')
+  assert.equal(ok.status, 0)
+  assert.match(ok.stdout, /done-file/)
+})
+
+test('presets: units can be enabled and run as a user that exists', () => {
+  for (const preset of packagePresets) {
+    const users = [...base.users, ...(preset.users || [])]
+    for (const unit of preset.systemdUnits) {
+      assert.ok(canEnable(unit), `${preset.id}: ${unit.name}`)
+      const runsAs = unit.contents.match(/^User=(.*)$/m)?.[1]
+      if (runsAs) assert.ok(users.some(u => u.name === runsAs), `${preset.id}: ${runsAs}`)
+    }
+    const cf = generateContainerfile({ ...base, users })
+    assert.ok(!/dnf install[^\n]*nologin/.test(cf))
+  }
 })
 
 test('containerfile: hostname is copied in, because a RUN write is lost', () => {

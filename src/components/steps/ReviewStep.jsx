@@ -6,7 +6,7 @@ export default function ReviewStep() {
 
   const image = state.customBaseImage || state.baseImage
 
-  const hasNoLogin = !state.users.some(u => u.name && (parseSshKeys(u.sshKeys).length || u.passwordHash))
+  const hasNoLogin = !state.users.some(u => u.name && u.shell !== '/sbin/nologin' && (parseSshKeys(u.sshKeys).length || u.passwordHash))
 
   return (
     <div className="step">
@@ -79,7 +79,8 @@ export default function ReviewStep() {
                 {u.groups.length > 0 && <span> ({u.groups.join(', ')})</span>}
                 {parseSshKeys(u.sshKeys).length > 0 && <span> — {parseSshKeys(u.sshKeys).length} SSH key(s)</span>}
                 {u.passwordHash && <span> — password set</span>}
-                {!parseSshKeys(u.sshKeys).length && !u.passwordHash && <span className="text-warn"> — no credentials!</span>}
+                {u.shell === '/sbin/nologin' && <span> (no login)</span>}
+                {u.shell !== '/sbin/nologin' && !parseSshKeys(u.sshKeys).length && !u.passwordHash && <span className="text-warn"> — no credentials!</span>}
               </div>
             ))}
           </ReviewSection>

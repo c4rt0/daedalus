@@ -88,7 +88,7 @@ function generatePackages(config) {
   }
   const shells = (config.users || [])
     .map(u => u.shell)
-    .filter(s => s && s !== '/bin/bash' && s !== '/bin/sh')
+    .filter(s => s && !['/bin/bash', '/bin/sh', '/sbin/nologin'].includes(s))
     .map(s => s.split('/').pop())
   shells.forEach(s => { if (!allPkgs.includes(s)) allPkgs.push(s) })
   if (hasFirewallRules(config)) allPkgs.push('firewalld')
@@ -224,12 +224,23 @@ function generateExtensions(config) {
   })
   lines.push(`RUN ${configCmds.join(' && \\\n    ')}`)
 
-  const scriptLines = unique.map(ext =>
-    `/usr/lib/systemd/systemd-sysupdate update --component=${ext}`
-  ).join('\\n')
+  // One extension that cannot be installed must not hold back the others.
+  // sysupdate reports success when there is no build for this release, so look for the file.
+  // Without the done file, the service tries again on the next boot.
+  const script = [
+    '#!/bin/bash',
+    'failed=0',
+    `for ext in ${unique.join(' ')}; do`,
+    '  /usr/lib/systemd/systemd-sysupdate update --component="$ext"',
+    '  [ -e "/var/lib/extensions/$ext.raw" ] || { echo "Could not install extension $ext: is there a build for this release?" >&2; failed=1; }',
+    'done',
+    'systemctl restart systemd-sysext || failed=1',
+    '[ "$failed" = 0 ] && touch /var/lib/.sysext-firstboot-done',
+    'exit "$failed"',
+  ].map(l => `    '${l}' \\\n`).join('')
 
   lines.push(
-    `RUN printf '#!/bin/bash\\nset -e\\n${scriptLines}\\nsystemctl restart systemd-sysext\\ntouch /var/lib/.sysext-firstboot-done\\n' \\\n` +
+    `RUN printf '%s\\n' \\\n${script}` +
     `    > /usr/local/bin/sysext-firstboot.sh && \\\n` +
     `    chmod +x /usr/local/bin/sysext-firstboot.sh`
   )

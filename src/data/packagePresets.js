@@ -90,23 +90,36 @@ WantedBy=multi-user.target`,
     firewall: [],
     systemdUnits: [
       {
-        name: 'kiosk@.service',
+        name: 'kiosk.service',
         enabled: true,
         contents: `[Unit]
-Description=Kiosk browser on %i
-After=systemd-user-sessions.service
+Description=Kiosk browser
+Wants=network-online.target dbus.socket systemd-logind.service
+After=network-online.target dbus.socket systemd-logind.service systemd-user-sessions.service
+# Take the screen from the login prompt (kmsconvt since Fedora 45, getty before)
+Conflicts=getty@tty1.service kmsconvt@tty1.service
+After=getty@tty1.service kmsconvt@tty1.service
 
 [Service]
-Type=simple
 User=kiosk
 PAMName=login
-Environment=XDG_RUNTIME_DIR=/run/user/%U
-ExecStart=/usr/bin/cage -- /usr/bin/firefox --kiosk https://localhost
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+# Change this address to the page you want to show
+ExecStart=/usr/bin/cage -- /usr/bin/firefox --kiosk https://fedoraproject.org
+Restart=always
+RestartSec=2
 
 [Install]
 WantedBy=multi-user.target`,
       },
     ],
+    // The service needs its own account; nobody logs in to it.
+    users: [{ name: 'kiosk', shell: '/sbin/nologin' }],
   },
   {
     id: 'monitoring',

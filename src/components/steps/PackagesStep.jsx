@@ -30,6 +30,12 @@ export default function PackagesStep() {
           dispatch({ type: 'REMOVE_SYSTEMD_UNIT', index: idx })
         }
       }
+      for (const user of (preset.users || [])) {
+        const idx = state.users.findIndex(u => u.name === user.name)
+        if (idx !== -1) {
+          dispatch({ type: 'REMOVE_USER', index: idx })
+        }
+      }
     } else {
       dispatch({ type: 'ADD_PACKAGES', payload: preset.packages })
       for (const svc of preset.services) {
@@ -49,6 +55,11 @@ export default function PackagesStep() {
           dispatch({ type: 'ADD_SYSTEMD_UNIT', payload: unit })
         }
       }
+      for (const user of (preset.users || [])) {
+        if (!state.users.some(u => u.name === user.name)) {
+          dispatch({ type: 'ADD_USER', payload: user })
+        }
+      }
     }
   }
 
@@ -66,7 +77,7 @@ export default function PackagesStep() {
       <h2>Packages</h2>
       <p className="step-description">
         Pick a preset or add individual packages. Presets also
-        configure services, firewall rules, and systemd units.
+        configure services, firewall rules, systemd units, and users.
       </p>
 
       <div className="presets-grid">
