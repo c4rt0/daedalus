@@ -1,5 +1,7 @@
 # Daedalus
 
+**Use it now: [adamcoding.com/daedalus](https://adamcoding.com/daedalus/)** - nothing to install, and everything you type stays in your browser.
+
 A web wizard for building custom bootable Linux images. Configure packages, users, extensions, firewall rules, and branding through a visual interface - download a Containerfile and build script that produce a ready-to-boot qcow2 disk image.
 
 ![Daedalus - Extensions step with Containerfile preview](docs/screenshot.png)
@@ -11,7 +13,7 @@ A web wizard for building custom bootable Linux images. Configure packages, user
 3. Run `./build.sh` - it builds the container and creates a bootable disk image
 4. Boot in QEMU, import into Proxmox, or write to USB
 
-## Quick start
+## Run it locally
 
 ```bash
 git clone https://github.com/c4rt0/daedalus.git

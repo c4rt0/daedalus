@@ -36,7 +36,7 @@ function App() {
       <div className="app dark">
         <header className="app-header">
           <div className="app-title">
-            <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="app-logo" />
+            <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" className="app-logo" />
             <div>
               <h1>daedalus</h1>
               <span className="app-subtitle">forge your bootable OS</span>
