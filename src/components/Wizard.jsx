@@ -24,8 +24,6 @@ const steps = [
   ReviewStep,
 ]
 
-export const STEP_COUNT = steps.length
-
 export default function Wizard() {
   const { state, dispatch } = useWizard()
   const StepComponent = steps[state.currentStep]
@@ -41,7 +39,7 @@ export default function Wizard() {
       </div>
       <StepNavigation
         currentStep={state.currentStep}
-        totalSteps={STEP_COUNT}
+        totalSteps={steps.length}
         onBack={() => goTo(state.currentStep - 1)}
         onNext={() => goTo(state.currentStep + 1)}
       />

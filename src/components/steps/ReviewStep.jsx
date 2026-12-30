@@ -1,11 +1,12 @@
 import { useWizard } from '../../hooks/useWizardState'
+import { parseSshKeys } from '../../utils/sshKeys'
 
 export default function ReviewStep() {
   const { state } = useWizard()
 
   const image = state.customBaseImage || state.baseImage
 
-  const hasNoLogin = !state.users.some(u => u.name && (u.sshKeys || u.passwordHash))
+  const hasNoLogin = !state.users.some(u => u.name && (parseSshKeys(u.sshKeys).length || u.passwordHash))
 
   return (
     <div className="step">
@@ -76,9 +77,9 @@ export default function ReviewStep() {
               <div key={u.name}>
                 <strong>{u.name}</strong>
                 {u.groups.length > 0 && <span> ({u.groups.join(', ')})</span>}
-                {u.sshKeys && <span> — {u.sshKeys.split('\n').filter(k => k.trim().startsWith('ssh-')).length} SSH key(s)</span>}
+                {parseSshKeys(u.sshKeys).length > 0 && <span> — {parseSshKeys(u.sshKeys).length} SSH key(s)</span>}
                 {u.passwordHash && <span> — password set</span>}
-                {!u.sshKeys && !u.passwordHash && <span className="text-warn"> — no credentials!</span>}
+                {!parseSshKeys(u.sshKeys).length && !u.passwordHash && <span className="text-warn"> — no credentials!</span>}
               </div>
             ))}
           </ReviewSection>

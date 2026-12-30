@@ -1,3 +1,7 @@
+import { extensionRepo } from '../data/extensions.js'
+import { parseSshKeys } from '../utils/sshKeys.js'
+import { canEnable, isQuadlet } from './units.js'
+
 export function generateContainerfile(config) {
   const sections = [
     generateFrom(config),
@@ -7,10 +11,10 @@ export function generateContainerfile(config) {
     generateLocale(config),
     generateRepos(config),
     generatePackages(config),
+    generateUnits(config),
     generateServices(config),
     generateFirewall(config),
     generateUsers(config),
-    generateSshKeys(config),
     generateAutoUpdates(config),
     generateExtensions(config),
     generateMotd(config),
@@ -39,7 +43,8 @@ function generateLabels(config) {
 
 function generateHostname(config) {
   if (!config.hostname) return null
-  return `RUN echo "${config.hostname}" > /etc/hostname`
+  // Not RUN: builders mount their own /etc/hostname during RUN, so the write would be lost.
+  return `COPY <<'EOF' /etc/hostname\n${config.hostname}\nEOF`
 }
 
 function generateTimezone(config) {
@@ -54,7 +59,7 @@ function generateLocale(config) {
 
 function generateRepos(config) {
   if (!config.customRepos.length) return null
-  const blocks = config.customRepos.map((repo, i) => {
+  const blocks = config.customRepos.map(repo => {
     const lines = [
       `[${repo.name}]`,
       `name=${repo.name}`,
@@ -86,6 +91,7 @@ function generatePackages(config) {
     .filter(s => s && s !== '/bin/bash' && s !== '/bin/sh')
     .map(s => s.split('/').pop())
   shells.forEach(s => { if (!allPkgs.includes(s)) allPkgs.push(s) })
+  if (hasFirewallRules(config)) allPkgs.push('firewalld')
   if (!allPkgs.length) return null
 
   const unique = [...new Set(allPkgs)].sort()
@@ -96,9 +102,16 @@ function generatePackages(config) {
   return `RUN dnf install -y \\\n${pkgLines} \\\n    && dnf clean all`
 }
 
+// Base images do not ship firewalld, so rules need the package and the service.
+function hasFirewallRules(config) {
+  return config.firewall.services.length > 0 || config.firewall.ports.length > 0
+}
+
 function generateServices(config) {
-  if (!config.enabledServices.length) return null
-  return `RUN systemctl enable ${config.enabledServices.join(' ')}`
+  const services = [...config.enabledServices]
+  if (hasFirewallRules(config)) services.push('firewalld')
+  if (!services.length) return null
+  return `RUN systemctl enable ${[...new Set(services)].join(' ')}`
 }
 
 function generateFirewall(config) {
@@ -127,10 +140,7 @@ function generateUsers(config) {
     const groupArg = groups.length ? ` -G ${groups.join(',')}` : ''
     cmds.push(`useradd -m${groupArg} -s ${shell} ${user.name}`)
 
-    const pubKeys = (user.sshKeys || '')
-      .split('\n')
-      .map(k => k.trim())
-      .filter(k => k && k.startsWith('ssh-'))
+    const pubKeys = parseSshKeys(user.sshKeys)
     if (pubKeys.length) {
       const home = user.name === 'root' ? '/root' : `/var/home/${user.name}`
       cmds.push(`mkdir -p ${home}/.ssh`)
@@ -155,15 +165,20 @@ function generateUsers(config) {
   return blocks.join('\n\n')
 }
 
-function generateSshKeys(config) {
-  if (!config.sshKeys?.trim()) return null
-  const keys = config.sshKeys
-    .split('\n')
-    .map(k => k.trim())
-    .filter(k => k && k.startsWith('ssh-'))
-  if (!keys.length) return null
-  const echoLines = keys.map(k => `echo '${escapeShell(k)}'`).join(' && \\\n    ')
-  return `RUN mkdir -p /root/.ssh && \\\n    { ${echoLines}; } > /root/.ssh/authorized_keys && \\\n    chmod 700 /root/.ssh && chmod 600 /root/.ssh/authorized_keys`
+function generateUnits(config) {
+  const units = (config.systemdUnits || []).filter(u => u.name && u.contents)
+  if (!units.length) return null
+
+  const blocks = units.map(u => {
+    const dir = isQuadlet(u.name) ? '/usr/share/containers/systemd' : '/usr/lib/systemd/system'
+    const lines = u.contents.replace(/\n$/, '').split('\n')
+      .map(l => `    '${escapeShell(l)}' \\\n`).join('')
+    return `RUN mkdir -p ${dir} && printf '%s\\n' \\\n${lines}    > '${dir}/${escapeShell(u.name)}'`
+  })
+
+  const enabled = units.filter(canEnable).map(u => `'${escapeShell(u.name)}'`)
+  if (enabled.length) blocks.push(`RUN systemctl enable ${enabled.join(' ')}`)
+  return blocks.join('\n\n')
 }
 
 function generateAutoUpdates(config) {
@@ -197,9 +212,16 @@ function generateExtensions(config) {
 
   lines.push(`RUN dnf install -y systemd-container && dnf clean all`)
 
-  const configCmds = unique.map(ext =>
-    `mkdir -p /etc/sysupdate.${ext}.d && \\\n    curl -sL -o /etc/sysupdate.${ext}.d/${ext}.transfer \\\n    https://extensions.fcos.fr/fedora/${ext}.conf`
-  )
+  const configCmds = unique.map(ext => {
+    const fetch = repo =>
+      `curl -fsSL -o /etc/sysupdate.${ext}.d/${ext}.transfer \\\n    https://extensions.fcos.fr/${repo}/${ext}.conf`
+    // A custom name can live in either catalog, so try both.
+    const repo = extensionRepo(ext)
+    const download = repo
+      ? fetch(repo)
+      : `{ ${fetch('fedora')} || \\\n    ${fetch('community')}; }`
+    return `mkdir -p /etc/sysupdate.${ext}.d && \\\n    ${download}`
+  })
   lines.push(`RUN ${configCmds.join(' && \\\n    ')}`)
 
   const scriptLines = unique.map(ext =>

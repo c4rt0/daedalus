@@ -5,7 +5,7 @@ const UNIT_TEMPLATES = [
   {
     id: 'container',
     name: 'Container (Quadlet)',
-    description: 'Run a container as a systemd service. Quadlet replaces docker-compose on FCOS — systemd manages the container lifecycle (start, stop, restart, logs).',
+    description: 'Run a container as a systemd service. Quadlet replaces docker-compose: systemd manages the container lifecycle (start, stop, restart, logs).',
     template: `[Unit]
 Description=My Container
 After=network-online.target
@@ -35,7 +35,7 @@ RemainAfterExit=true
 [Install]
 WantedBy=multi-user.target`,
     filename: 'setup.service',
-    hint: 'Put your script in the Storage step or bake it into the Containerfile',
+    hint: 'Add your script to the Containerfile, for example with COPY',
   },
   {
     id: 'timer',
@@ -94,7 +94,7 @@ export default function SystemdStep() {
       <h2>Systemd Units</h2>
       <p className="step-description">
         Systemd units define services, timers, and containers that run
-        on your OS. Ignition writes them at first boot. Pick a template
+        on your OS. They are baked into the image. Pick a template
         below to get started — each one is a working example you can
         customize.
       </p>

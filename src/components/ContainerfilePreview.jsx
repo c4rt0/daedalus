@@ -6,16 +6,6 @@ import { generateContainerfile } from '../generator/containerfile'
 import { generateButane } from '../generator/butane'
 import { generateBuildScript } from '../generator/buildscript'
 
-function downloadFile(content, filename) {
-  const blob = new Blob([content], { type: 'application/octet-stream' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.click()
-  URL.revokeObjectURL(url)
-}
-
 function dosDateTime() {
   const d = new Date()
   const time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)
@@ -104,7 +94,7 @@ export default function ContainerfilePreview() {
 
   const tabs = [
     { id: 'containerfile', label: 'Containerfile', language: 'dockerfile', filename: 'Containerfile' },
-    ...(hasButane ? [{ id: 'butane', label: 'Butane', language: 'yaml', filename: 'config.bu' }] : []),
+    ...(hasButane ? [{ id: 'butane', label: 'Butane (FCOS)', language: 'yaml', filename: 'config.bu' }] : []),
     { id: 'build', label: 'build.sh', language: 'bash', filename: 'build.sh' },
   ]
 
