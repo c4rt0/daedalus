@@ -7,7 +7,7 @@ A web wizard for building custom bootable Linux images. Configure packages, user
 ## What it does
 
 1. Walk through 10 steps: Base Image, Identity, Users, Packages, Config, Branding, Systemd, Updates, Extensions, Review
-2. Download the generated files as a zip (Containerfile + build.sh)
+2. Download the generated files as a zip (Containerfile + build.sh, plus config.bu for Fedora CoreOS installs)
 3. Run `./build.sh` - it builds the container and creates a bootable disk image
 4. Boot in QEMU, import into Proxmox, or write to USB
 
@@ -30,7 +30,7 @@ The generated `build.sh` does everything:
 Containerfile → podman build → bootc install to-disk → qcow2
 ```
 
-- **Container build**: `sudo podman build --net=host` — layers your packages onto `fedora-bootc:44`
+- **Container build**: `sudo podman build --net=host` — layers your packages onto `fedora-bootc:45`
 - **Disk image**: `bootc install to-disk --via-loopback` — creates a raw disk, converts to qcow2
 - **Boot**: `qemu-system-x86_64 -nographic -drive if=virtio,file=disk.qcow2` — serial console, SSH ready
 
@@ -40,7 +40,8 @@ Users and SSH keys are baked into the container image via `useradd` + `~/.ssh/au
 
 | Image | Description |
 |-------|-------------|
-| Fedora 44 | Latest stable (default) |
+| Fedora 45 | Latest stable (default) |
+| Fedora 44 | Previous release |
 | Fedora Rawhide | Bleeding edge |
 | CentOS Stream 10 | Enterprise-adjacent |
 | CentOS Stream 9 | Older enterprise |
@@ -106,6 +107,13 @@ npm run build
 # Serve dist/ with any web server
 ```
 
+## Checks
+
+```bash
+npm run lint
+npm test   # the Butane tests need the butane tool and are skipped without it
+```
+
 ## Tech stack
 
 React + Vite, plain CSS, no backend. Everything runs client-side.
@@ -114,7 +122,7 @@ React + Vite, plain CSS, no backend. Everything runs client-side.
 
 - [bootc documentation](https://bootc.dev/bootc/) — bootable containers reference
 - [image-builder](https://github.com/osbuild/image-builder) — generates disk images from container images
-- [Butane specification](https://coreos.github.io/butane/) — config format for Ignition first-boot provisioning
+- [Butane specification](https://coreos.github.io/ignition/butane/) — config format for Ignition first-boot provisioning
 - [Fedora CoreOS docs](https://docs.fedoraproject.org/en-US/fedora-coreos/) — getting started, provisioning, updates
 - [Fedora bootc images](https://quay.io/organization/fedora) — official base images on Quay.io
 

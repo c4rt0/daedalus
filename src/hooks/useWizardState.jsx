@@ -1,10 +1,11 @@
 import { createContext, useContext, useReducer } from 'react'
+import { baseImages } from '../data/baseImages'
 
 const WizardContext = createContext()
 
 const initialState = {
   currentStep: 0,
-  baseImage: 'quay.io/fedora/fedora-bootc:44',
+  baseImage: baseImages[0].url,
   customBaseImage: '',
   osName: '',
   hostname: '',
@@ -16,7 +17,6 @@ const initialState = {
   customRepos: [],
   timezone: 'UTC',
   locale: 'en_US.UTF-8',
-  sshKeys: '',
   enabledServices: [],
   firewall: { services: [], ports: [] },
   // Butane/Ignition — FCOS first-boot provisioning
@@ -52,20 +52,22 @@ function reducer(state, action) {
       return { ...state, packages: [...state.packages, action.payload] }
     case 'REMOVE_PACKAGE':
       return { ...state, packages: state.packages.filter(p => p !== action.payload) }
-    case 'ADD_PACKAGES':
+    case 'ADD_PACKAGES': {
       const newPkgs = action.payload.filter(p => !state.packages.includes(p))
       return { ...state, packages: [...state.packages, ...newPkgs] }
+    }
     case 'REMOVE_PACKAGES':
       return { ...state, packages: state.packages.filter(p => !action.payload.includes(p)) }
     case 'ADD_REPO':
       return { ...state, customRepos: [...state.customRepos, action.payload] }
     case 'REMOVE_REPO':
       return { ...state, customRepos: state.customRepos.filter((_, i) => i !== action.payload) }
-    case 'TOGGLE_SERVICE':
+    case 'TOGGLE_SERVICE': {
       const services = state.enabledServices.includes(action.payload)
         ? state.enabledServices.filter(s => s !== action.payload)
         : [...state.enabledServices, action.payload]
       return { ...state, enabledServices: services }
+    }
     case 'ADD_FIREWALL_SERVICE':
       if (state.firewall.services.includes(action.payload)) return state
       return { ...state, firewall: { ...state.firewall, services: [...state.firewall.services, action.payload] } }
@@ -115,6 +117,7 @@ export function WizardProvider({ children }) {
   )
 }
 
+// eslint-disable-next-line react-refresh/only-export-components -- the hook belongs with its provider
 export function useWizard() {
   const context = useContext(WizardContext)
   if (!context) throw new Error('useWizard must be used within WizardProvider')

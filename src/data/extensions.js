@@ -23,8 +23,8 @@ export const extensionCategories = [
     id: 'containers',
     name: 'Containers & Kubernetes',
     extensions: [
-      { id: 'kubernetes-1.33', name: 'Kubernetes 1.33', description: 'Container orchestration', repo: 'fedora' },
-      { id: 'kubernetes-cri-o-1.33', name: 'CRI-O 1.33', description: 'Lightweight container runtime for K8s', repo: 'fedora' },
+      { id: 'kubernetes-1.37', name: 'Kubernetes 1.37', description: 'Container orchestration', repo: 'fedora' },
+      { id: 'kubernetes-cri-o-1.37', name: 'CRI-O 1.37', description: 'Lightweight container runtime for K8s', repo: 'fedora' },
       { id: 'distrobox', name: 'Distrobox', description: 'Run any distro in a container', repo: 'fedora' },
       { id: 'moby-engine', name: 'Moby Engine', description: 'Open-source Docker engine', repo: 'fedora' },
       { id: 'docker-ce', name: 'Docker CE', description: 'Docker Community Edition', repo: 'community' },
@@ -89,3 +89,8 @@ export const extensionCategories = [
     ],
   },
 ]
+
+// Which catalog on extensions.fcos.fr has this extension; undefined for names we do not list.
+export function extensionRepo(id) {
+  return extensionCategories.flatMap(c => c.extensions).find(e => e.id === id)?.repo
+}

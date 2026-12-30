@@ -1,0 +1,127 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { generateButane } from '../src/generator/butane.js'
+import { generateContainerfile } from '../src/generator/containerfile.js'
+import { generateBuildScript } from '../src/generator/buildscript.js'
+
+const KEYS = [
+  'ssh-ed25519 AAAAC3Nz a@b',
+  'ecdsa-sha2-nistp256 AAAAE2Vj c@d',
+  'sk-ssh-ed25519@openssh.com AAAAGnNr e@f',
+]
+const UNIT = '[Unit]\nDescription=It\'s "a: test" 100%\n\n[Service]\nExecStart=/bin/echo a \\\n    b\n\n[Install]\nWantedBy=multi-user.target'
+
+const base = {
+  baseImage: 'quay.io/fedora/fedora-bootc:45', customBaseImage: '',
+  osName: '', hostname: '', purpose: '', motd: '',
+  packages: [], customPackages: '', customRepos: [],
+  timezone: 'UTC', locale: 'en_US.UTF-8',
+  enabledServices: [], firewall: { services: [], ports: [] },
+  users: [{ name: 'core', sshKeys: '', passwordHash: '', groups: ['wheel'], shell: '/bin/bash', homeDir: '' }],
+  systemdUnits: [], extensions: [], customExtensions: '',
+}
+const user = extra => [{ ...base.users[0], ...extra }]
+
+const noButane = spawnSync('butane', ['--version']).error ? 'butane is not installed' : false
+
+function ignition(config) {
+  const r = spawnSync('butane', ['--strict'], { input: generateButane({ ...base, ...config }), encoding: 'utf8' })
+  assert.equal(r.status, 0, r.stderr)
+  return JSON.parse(r.stdout)
+}
+
+function fileText(ign, path) {
+  const { source, compression } = ign.storage.files.find(f => f.path === path).contents
+  assert.ok(!compression, 'test value should be short enough to stay uncompressed')
+  const [head, data] = source.slice(5).split(/,(.*)/s)
+  return head.endsWith('base64') ? Buffer.from(data, 'base64').toString() : decodeURIComponent(data)
+}
+
+test('butane: default config is valid', { skip: noButane }, () => {
+  assert.equal(ignition({}).passwd.users[0].name, 'core')
+})
+
+test('butane: identity settings are included (issue #1)', { skip: noButane }, () => {
+  const ign = ignition({ hostname: 'myhost', locale: 'pl_PL.UTF-8', timezone: 'Europe/Dublin', motd: ' hi: #1\n\n  there' })
+  assert.equal(fileText(ign, '/etc/hostname'), 'myhost\n')
+  assert.equal(fileText(ign, '/etc/locale.conf'), 'LANG=pl_PL.UTF-8\n')
+  assert.equal(fileText(ign, '/etc/motd.d/banner.motd'), ' hi: #1\n\n  there\n')
+  assert.equal(ign.storage.files[0].mode, 0o644)
+  assert.equal(ign.storage.links[0].target, '../usr/share/zoneinfo/Europe/Dublin')
+})
+
+test('butane: values that look like other YAML types stay strings', { skip: noButane }, () => {
+  for (const hostname of ['123', 'no', 'null', '0x1f', '1e3']) {
+    assert.equal(fileText(ignition({ hostname }), '/etc/hostname'), `${hostname}\n`)
+  }
+})
+
+test('butane: units keep their exact text, quadlets become files', { skip: noButane }, () => {
+  const ign = ignition({ systemdUnits: [
+    { name: 'a.service', enabled: true, contents: UNIT },
+    { name: 'k@.service', enabled: true, contents: UNIT },
+    { name: 'web.container', enabled: true, contents: '[Container]\nImage=x' },
+  ] })
+  assert.deepEqual(ign.systemd.units, [
+    { name: 'a.service', enabled: true, contents: `${UNIT}\n` },
+    { name: 'k@.service', contents: `${UNIT}\n` },
+  ])
+  assert.equal(fileText(ign, '/etc/containers/systemd/web.container'), '[Container]\nImage=x\n')
+})
+
+test('every kind of SSH key is kept, junk is not', { skip: noButane }, () => {
+  const users = user({ sshKeys: [...KEYS, 'junk', '# note'].join('\n') })
+  assert.deepEqual(ignition({ users }).passwd.users[0].sshAuthorizedKeys, KEYS)
+  const cf = generateContainerfile({ ...base, users })
+  for (const k of KEYS) assert.ok(cf.includes(k))
+  assert.ok(!cf.includes('junk'))
+})
+
+test('containerfile: units are written with their exact text, then enabled', () => {
+  const cf = generateContainerfile({ ...base, systemdUnits: [
+    { name: 'a.service', enabled: true, contents: UNIT },
+    { name: 'k@.service', enabled: true, contents: UNIT },
+    { name: 'web.container', enabled: true, contents: '[Container]' },
+  ] })
+  const write = cf.split('\n\n').find(b => b.includes('system/a.service') && b.includes('printf'))
+  const command = write.slice(write.indexOf('printf'), write.lastIndexOf('>'))
+  assert.equal(spawnSync('bash', ['-c', command], { encoding: 'utf8' }).stdout, `${UNIT}\n`)
+  assert.match(cf, /systemctl enable 'a\.service'$/m)
+  assert.match(cf, /\/usr\/share\/containers\/systemd\/web\.container/)
+})
+
+test('containerfile: extensions come from the right catalog and fail loudly', () => {
+  const cf = generateContainerfile({ ...base, extensions: ['tailscale', 'htop'], customExtensions: 'mystery' })
+  assert.ok(cf.includes('extensions.fcos.fr/community/tailscale.conf'))
+  assert.ok(cf.includes('extensions.fcos.fr/fedora/htop.conf'))
+  assert.ok(cf.includes('fedora/mystery.conf') && cf.includes('community/mystery.conf'))
+  assert.ok(!/curl (?!-f)/.test(cf))
+})
+
+test('containerfile: hostname is copied in, because a RUN write is lost', () => {
+  const cf = generateContainerfile({ ...base, hostname: 'myhost' })
+  assert.ok(cf.includes("COPY <<'EOF' /etc/hostname\nmyhost\nEOF\n"))
+})
+
+test('containerfile: firewall rules bring firewalld with them', () => {
+  const cf = generateContainerfile({ ...base, firewall: { services: ['http'], ports: ['3000/tcp'] } })
+  assert.match(cf, /dnf install -y firewalld/)
+  assert.match(cf, /systemctl enable firewalld/)
+  assert.ok(!generateContainerfile(base).includes('firewalld'))
+})
+
+test('build.sh: valid bash with the right login command', () => {
+  for (const imageBuilder of ['image-builder', 'bootc-image-builder']) {
+    for (const [users, want] of [
+      [user({ sshKeys: KEYS[0] }), '${SSH_KEY}core@localhost'],
+      [user({ name: 'adam', passwordHash: '$y$x' }), '${SSH_KEY}adam@localhost'],
+      [user({}), 'cannot log in'],
+    ]) {
+      const script = generateBuildScript({ ...base, users, imageBuilder })
+      assert.equal(spawnSync('bash', ['-n'], { input: script }).status, 0)
+      assert.ok(script.includes(want))
+      assert.ok(!script.includes('root@localhost'))
+    }
+  }
+})

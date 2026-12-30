@@ -42,7 +42,7 @@ export default function BaseImageStep() {
         <div className="warning-banner">
           <strong>Rawhide is unstable.</strong> Packages break frequently
           during major transitions (Python, GCC). Some package presets
-          may fail to install. Use Fedora 44 for reliable builds.
+          may fail to install. Use {baseImages[0].name} for reliable builds.
         </div>
       )}
 

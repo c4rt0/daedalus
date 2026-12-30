@@ -1,6 +1,8 @@
+import { parseSshKeys } from '../utils/sshKeys.js'
+
 export function generateBuildScript(config) {
   const tag = config.hostname || 'my-os'
-  const hasSshKeys = !!(config.sshKeys?.trim())
+  const login = loginUser(config)
 
   const imageBuilder = config.imageBuilder || 'image-builder'
 
@@ -8,14 +10,20 @@ export function generateBuildScript(config) {
     header(tag),
     colorHelpers(),
     prerequisites(),
-    buildImage(tag),
+    buildImage(),
     formatSelection(imageBuilder),
-    diskImageQcow2(tag, hasSshKeys),
-    diskImageOther(tag, imageBuilder),
-    doneSection(hasSshKeys),
+    diskImageQcow2(),
+    diskImageOther(imageBuilder),
+    doneSection(login),
   ]
 
   return sections.filter(Boolean).join('\n\n') + '\n'
+}
+
+function loginUser(config) {
+  const users = (config.users || []).filter(u => u.name && u.shell !== '/sbin/nologin')
+  const user = users.find(u => parseSshKeys(u.sshKeys).length) || users.find(u => u.passwordHash)
+  return user?.name
 }
 
 function header(tag) {
@@ -42,7 +50,7 @@ if ! command -v podman &>/dev/null; then
 fi`
 }
 
-function buildImage(tag) {
+function buildImage() {
   return `info "Building container image '$IMAGE_TAG'..."
 sudo podman build --net=host -t "$IMAGE_TAG" .
 success "Image '$IMAGE_TAG' built successfully"`
@@ -103,33 +111,13 @@ do
 done`
 }
 
-function diskImageQcow2(tag, hasSshKeys) {
-  let sshSetup = ''
-  let sshArg = ''
-  if (hasSshKeys) {
-    sshSetup = `
-  # Find an SSH private key and derive the public key for bootc
-  SSH_ARG=""
-  for key in id_ed25519_* id_rsa_*; do
-    if [ -f "$key" ] && [ "\${key%.pub}" = "$key" ]; then
-      if [ ! -f "\${key}.pub" ]; then
-        ssh-keygen -y -f "$key" > "\${key}.pub"
-      fi
-      cp "\${key}.pub" ./output/qcow2/key.pub
-      SSH_ARG="--root-ssh-authorized-keys /output/qcow2/key.pub"
-      break
-    fi
-  done
-`
-    sshArg = '    $SSH_ARG \\\n'
-  }
-
+function diskImageQcow2() {
   return `if [ "$DISK_TYPE" = "qcow2" ]; then
   info "Generating qcow2 disk image..."
   mkdir -p ./output/qcow2
   DISK_RAW="./output/qcow2/disk.raw"
   truncate -s 10G "$DISK_RAW"
-${sshSetup}
+
   sudo podman run --rm --privileged --pid=host \\
     --security-opt label=type:unconfined_t \\
     -v /var/lib/containers/storage:/var/lib/containers/storage \\
@@ -141,7 +129,7 @@ ${sshSetup}
       --generic-image \\
       --skip-fetch-check \\
       --karg console=ttyS0,115200n8 \\
-${sshArg}      /output/qcow2/disk.raw
+      /output/qcow2/disk.raw
 
   info "Converting to qcow2..."
   qemu-img convert -f raw -O qcow2 "$DISK_RAW" ./output/qcow2/disk.qcow2
@@ -150,7 +138,7 @@ ${sshArg}      /output/qcow2/disk.raw
 fi`
 }
 
-function diskImageOther(tag, imageBuilder) {
+function diskImageOther(imageBuilder) {
   if (imageBuilder === 'bootc-image-builder') {
     return `if [ "$DISK_TYPE" != "qcow2" ]; then
   info "Generating $DISK_TYPE disk image..."
@@ -186,32 +174,28 @@ fi`
 fi`
 }
 
-function doneSection(hasSshKeys) {
-  const sshKeyFlag = hasSshKeys
-    ? `
-    SSH_KEY=""
-    for key in id_ed25519_* id_rsa_*; do
-      if [ -f "$key" ] && [ "\${key%.pub}" = "$key" ]; then
-        SSH_KEY="-i ./$key"
-        break
-      fi
-    done`
-    : ''
-
-  const sshCmd = hasSshKeys ? '$SSH_KEY ' : ''
+function doneSection(login) {
+  // The wizard names a generated private key after its user.
+  const connect = login
+    ? `SSH_KEY=""
+    if [ -f "id_ed25519_${login}" ]; then
+      SSH_KEY="-i ./id_ed25519_${login} "
+    fi
+    echo "  ssh -p 2222 \${SSH_KEY}${login}@localhost"`
+    : `info "No user has an SSH key or password, so you cannot log in to this image."`
 
   return `echo ""
 case "$DISK_TYPE" in
   qcow2)
     success "Done! Image at ./output/qcow2/disk.qcow2"
     echo ""
-    info "To boot and connect:"${sshKeyFlag}
+    info "To boot and connect:"
     echo ""
     echo "  qemu-system-x86_64 -m 2048 -cpu host -enable-kvm -nographic \\\\"
     echo "    -drive if=virtio,file=./output/qcow2/disk.qcow2 \\\\"
     echo "    -nic user,model=virtio,hostfwd=tcp::2222-:22"
     echo ""
-    echo "  ssh -p 2222 ${sshCmd}root@localhost"
+    ${connect}
     ;;
   anaconda-iso|bootc-installer)
     success "Done! ISO at ./output/bootiso/install.iso"

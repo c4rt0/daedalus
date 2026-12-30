@@ -1,9 +1,15 @@
 export const baseImages = [
   {
+    id: 'fedora-45',
+    name: 'Fedora 45',
+    url: 'quay.io/fedora/fedora-bootc:45',
+    description: 'Latest stable Fedora',
+  },
+  {
     id: 'fedora-44',
     name: 'Fedora 44',
     url: 'quay.io/fedora/fedora-bootc:44',
-    description: 'Latest stable Fedora',
+    description: 'Previous Fedora release',
   },
   {
     id: 'fedora-rawhide',

@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { useWizard } from '../../hooks/useWizardState'
+import { invalidSshKeys } from '../../utils/sshKeys'
 import { generateSshKeyPair, downloadPrivateKey } from '../../utils/sshKeygen'
 
 export default function UsersStep() {
   const { state, dispatch } = useWizard()
   const [generating, setGenerating] = useState(false)
-  const [generated, setGenerated] = useState(null)
 
   function updateUser(index, field, value) {
     dispatch({ type: 'UPDATE_USER', index, field, value })
@@ -23,7 +23,6 @@ export default function UsersStep() {
         : pair.publicKey
       updateUser(userIndex, 'sshKeys', newKeys)
 
-      setGenerated({ userIndex, pem: pair.privateKeyPem })
       downloadPrivateKey(pair.privateKeyPem, `id_ed25519_${username}`)
     } catch (err) {
       alert(`Key generation failed: ${err.message}\n\nIn-browser key generation requires HTTPS or localhost.\nGenerate a key manually instead:\n  ssh-keygen -t ed25519`)
@@ -100,6 +99,12 @@ export default function UsersStep() {
               onChange={e => updateUser(i, 'sshKeys', e.target.value)}
               className="mono"
             />
+            {invalidSshKeys(user.sshKeys).length > 0 && (
+              <span className="form-hint" style={{ color: 'var(--warning)' }}>
+                {invalidSshKeys(user.sshKeys).length} line(s) are not a valid
+                public key and will be left out.
+              </span>
+            )}
             <div className="ssh-key-actions">
               <button
                 className="btn btn-secondary btn-generate"

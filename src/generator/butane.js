@@ -1,3 +1,6 @@
+import { parseSshKeys } from '../utils/sshKeys.js'
+import { canEnable, isQuadlet, withNewline } from './units.js'
+
 export function generateButane(config) {
   const doc = {
     variant: 'fcos',
@@ -13,18 +16,36 @@ export function generateButane(config) {
   const systemd = generateSystemd(config)
   if (systemd) doc.systemd = systemd
 
-  return toYaml(doc)
+  return header(config) + toYaml(doc)
+}
+
+function header(config) {
+  const skipped = [
+    ['base image', config.customBaseImage],
+    ['OS name', config.osName],
+    ['packages', config.packages?.length || config.customPackages?.trim()],
+    ['package repos', config.customRepos?.length],
+    ['enabled services', config.enabledServices?.length],
+    ['firewall rules', config.firewall?.services.length || config.firewall?.ports.length],
+    ['extensions', config.extensions?.length || config.customExtensions?.trim()],
+  ].filter(([, isSet]) => isSet).map(([name]) => name)
+
+  const lines = [
+    'For Fedora CoreOS installs. The bootc image from build.sh does not use this file.',
+    'Convert it with: butane --strict config.bu > config.ign',
+  ]
+  if (skipped.length) lines.push(`Not included here, only in the Containerfile: ${skipped.join(', ')}`)
+  return lines.map(l => `# ${l}\n`).join('')
 }
 
 function generatePasswd(config) {
-  if (!config.users || config.users.length === 0) return null
+  const named = (config.users || []).filter(u => u.name)
+  if (!named.length) return null
 
-  const users = config.users.map(u => {
+  const users = named.map(u => {
     const user = { name: u.name }
-    if (u.sshKeys) {
-      const keys = u.sshKeys.split('\n').map(k => k.trim()).filter(Boolean)
-      if (keys.length) user.ssh_authorized_keys = keys
-    }
+    const keys = parseSshKeys(u.sshKeys)
+    if (keys.length) user.ssh_authorized_keys = keys
     if (u.passwordHash) user.password_hash = u.passwordHash
     if (u.groups && u.groups.length) user.groups = u.groups
     if (u.shell) user.shell = u.shell
@@ -35,11 +56,28 @@ function generatePasswd(config) {
   return { users }
 }
 
+function identityFiles(config) {
+  const files = []
+  const add = (path, contents) => files.push({
+    path, contents: withNewline(contents), mode: 0o644, overwrite: true,
+  })
+
+  if (config.hostname) add('/etc/hostname', config.hostname)
+  if (config.locale && config.locale !== 'en_US.UTF-8') add('/etc/locale.conf', `LANG=${config.locale}`)
+  if (config.motd?.trim()) add('/etc/motd.d/banner.motd', config.motd)
+  if (config.logoMode === 'text' && config.logoText?.trim()) add('/etc/issue.d/logo.issue', config.logoText)
+  for (const unit of config.systemdUnits || []) {
+    if (isQuadlet(unit.name) && unit.contents) add(`/etc/containers/systemd/${unit.name}`, unit.contents)
+  }
+  return files
+}
+
 function generateStorage(config) {
   const storage = {}
 
-  if (config.storageFiles && config.storageFiles.length) {
-    storage.files = config.storageFiles.map(f => {
+  const files = [...identityFiles(config), ...(config.storageFiles || [])]
+  if (files.length) {
+    storage.files = files.map(f => {
       const file = { path: f.path }
       if (f.contents) {
         file.contents = { inline: f.contents }
@@ -48,6 +86,14 @@ function generateStorage(config) {
       if (f.overwrite) file.overwrite = true
       return file
     })
+  }
+
+  if (config.timezone && config.timezone !== 'UTC') {
+    storage.links = [{
+      path: '/etc/localtime',
+      target: `../usr/share/zoneinfo/${config.timezone}`,
+      overwrite: true,
+    }]
   }
 
   if (config.storageDirectories && config.storageDirectories.length) {
@@ -103,12 +149,13 @@ function generateStorage(config) {
 }
 
 function generateSystemd(config) {
-  if (!config.systemdUnits || config.systemdUnits.length === 0) return null
+  const regular = (config.systemdUnits || []).filter(u => !isQuadlet(u.name))
+  if (!regular.length) return null
 
-  const units = config.systemdUnits.map(u => {
+  const units = regular.map(u => {
     const unit = { name: u.name }
-    if (u.enabled !== undefined) unit.enabled = u.enabled
-    if (u.contents) unit.contents = u.contents
+    if (canEnable(u)) unit.enabled = true
+    if (u.contents) unit.contents = withNewline(u.contents)
     if (u.dropins && u.dropins.length) {
       unit.dropins = u.dropins.map(d => ({
         name: d.name,
@@ -121,77 +168,46 @@ function generateSystemd(config) {
   return { units }
 }
 
-function toYaml(obj, indent = 0) {
+function toYaml(value, indent = 0) {
   const pad = '  '.repeat(indent)
-  let out = ''
-
-  for (const [key, value] of Object.entries(obj)) {
-    if (value === null || value === undefined) continue
-
-    if (Array.isArray(value)) {
-      out += `${pad}${key}:\n`
-      for (const item of value) {
-        if (typeof item === 'object' && item !== null) {
-          const entries = Object.entries(item)
-          if (entries.length === 0) continue
-          const [firstKey, firstVal] = entries[0]
-          if (typeof firstVal === 'object' && firstVal !== null && !Array.isArray(firstVal)) {
-            out += `${pad}  - ${firstKey}:\n`
-            out += toYaml(firstVal, indent + 3)
-          } else if (Array.isArray(firstVal)) {
-            out += `${pad}  - ${firstKey}:\n`
-            for (const v of firstVal) {
-              out += `${pad}      - ${yamlScalar(v)}\n`
-            }
-          } else {
-            out += `${pad}  - ${firstKey}: ${yamlScalar(firstVal)}\n`
-          }
-          for (const [k, v] of entries.slice(1)) {
-            if (v === null || v === undefined) continue
-            if (typeof v === 'object' && !Array.isArray(v)) {
-              out += `${pad}    ${k}:\n`
-              out += toYaml(v, indent + 3)
-            } else if (Array.isArray(v)) {
-              out += `${pad}    ${k}:\n`
-              for (const item2 of v) {
-                if (typeof item2 === 'object') {
-                  const subEntries = Object.entries(item2)
-                  if (subEntries.length) {
-                    out += `${pad}      - ${subEntries[0][0]}: ${yamlScalar(subEntries[0][1])}\n`
-                    for (const [sk, sv] of subEntries.slice(1)) {
-                      out += `${pad}        ${sk}: ${yamlScalar(sv)}\n`
-                    }
-                  }
-                } else {
-                  out += `${pad}      - ${yamlScalar(item2)}\n`
-                }
-              }
-            } else {
-              out += `${pad}    ${k}: ${yamlScalar(v)}\n`
-            }
-          }
-        } else {
-          out += `${pad}  - ${yamlScalar(item)}\n`
-        }
-      }
-    } else if (typeof value === 'object') {
-      out += `${pad}${key}:\n`
-      out += toYaml(value, indent + 1)
-    } else {
-      out += `${pad}${key}: ${yamlScalar(value)}\n`
-    }
+  if (Array.isArray(value)) {
+    return value.map(item => {
+      if (!isCollection(item)) return `${pad}- ${yamlScalar(item, indent + 1)}\n`
+      // The first line of the nested block sits on the same line as the dash.
+      return `${pad}- ${toYaml(item, indent + 1).slice(pad.length + 2)}`
+    }).join('')
   }
 
-  return out
+  return Object.entries(value)
+    .filter(([, v]) => v !== null && v !== undefined)
+    .map(([key, v]) => {
+      if (isCollection(v)) return `${pad}${key}:\n${toYaml(v, indent + 1)}`
+      if (key === 'mode') return `${pad}${key}: ${octal(v)}\n`
+      return `${pad}${key}: ${yamlScalar(v, indent + 1)}\n`
+    })
+    .join('')
 }
 
-function yamlScalar(val) {
-  if (typeof val === 'boolean') return val ? 'true' : 'false'
-  if (typeof val === 'number') return String(val)
-  if (typeof val === 'string') {
-    if (val.includes('\n')) return `|\n    ${val.split('\n').join('\n    ')}`
-    if (val.match(/[:#{}[\],&*?|>!%@`]/)) return `"${val.replace(/"/g, '\\"')}"`
-    return val
+function isCollection(value) {
+  return typeof value === 'object' && value !== null
+}
+
+function octal(mode) {
+  return typeof mode === 'number' ? `0${mode.toString(8)}` : mode
+}
+
+function yamlScalar(value, indent) {
+  if (typeof value !== 'string') return String(value)
+
+  // Readable block for multi-line text, unless its whitespace would confuse YAML.
+  if (value.includes('\n') && !/^\s|[^\S\n ]|\n\n$/.test(value)) {
+    const pad = '  '.repeat(indent)
+    const body = value.replace(/\n$/, '').split('\n').map(l => (l ? pad + l : '')).join('\n')
+    return `${value.endsWith('\n') ? '|' : '|-'}\n${body}`
   }
-  return String(val)
+
+  const plain = /^[A-Za-z/][\w./@+=-]*$/.test(value) &&
+    !/^(true|false|yes|no|on|off|null|y|n)$/i.test(value)
+  // A JSON string is also a valid double-quoted YAML string.
+  return plain ? value : JSON.stringify(value)
 }
