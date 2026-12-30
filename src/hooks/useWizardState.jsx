@@ -79,7 +79,7 @@ function reducer(state, action) {
     case 'REMOVE_FIREWALL_PORT':
       return { ...state, firewall: { ...state.firewall, ports: state.firewall.ports.filter(p => p !== action.payload) } }
     case 'ADD_USER':
-      return { ...state, users: [...state.users, { name: '', sshKeys: '', passwordHash: '', groups: [], shell: '/bin/bash', homeDir: '' }] }
+      return { ...state, users: [...state.users, { name: '', sshKeys: '', passwordHash: '', groups: [], shell: '/bin/bash', homeDir: '', ...action.payload }] }
     case 'UPDATE_USER': {
       const users = state.users.map((u, i) => i === action.index ? { ...u, [action.field]: action.value } : u)
       return { ...state, users }

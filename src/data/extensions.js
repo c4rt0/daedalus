@@ -76,7 +76,6 @@ export const extensionCategories = [
       { id: 'qemu-guest-agent', name: 'QEMU Guest Agent', description: 'Guest-host communication for QEMU/KVM', repo: 'fedora' },
       { id: 'WALinuxAgent', name: 'Azure Linux Agent', description: 'Azure VM provisioning agent', repo: 'fedora' },
       { id: 'amazon-ec2-utils', name: 'EC2 Utils', description: 'Amazon EC2 instance utilities', repo: 'fedora' },
-      { id: 'google-guest-agent', name: 'Google Guest Agent', description: 'GCE instance management', repo: 'fedora' },
     ],
   },
   {
