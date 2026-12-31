@@ -1,3 +1,4 @@
+import { hasLogoImage } from '../utils/logo.js'
 import { parseSshKeys } from '../utils/sshKeys.js'
 import { installConfigFiles } from './install.js'
 import { hasWifi, kernelArgs, networkKeyfiles } from './network.js'
@@ -34,6 +35,7 @@ function header(config) {
     ['firewall rules', config.firewall?.services.length || config.firewall?.ports.length],
     ['extensions', config.extensions?.length || config.customExtensions?.trim()],
     ['the packages that Wi-Fi needs', hasWifi(config)],
+    ['the logo image', hasLogoImage(config)],
     ['bootc install config', installConfigFiles(config).length],
   ].filter(([, isSet]) => isSet).map(([name]) => name)
 

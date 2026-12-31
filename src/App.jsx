@@ -41,7 +41,7 @@ function App() {
             <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" className="app-logo" />
             <div>
               <h1>daedalus</h1>
-              <span className="app-subtitle">forge your own CoreOS</span>
+              <span className="app-subtitle">forge your own bootc image</span>
             </div>
           </div>
           <div className="header-right">
@@ -88,6 +88,9 @@ function AppMain() {
       <div className="wizard-pane">
         <SetupNotice />
         <Wizard />
+        <footer className="app-footer">
+          A personal hobby project. Not an official Red Hat or Fedora project, and not endorsed by them.
+        </footer>
       </div>
       <div className="preview-pane">
         {/* A new key drops edits that were made to the previous setup's files */}

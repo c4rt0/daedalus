@@ -2,7 +2,11 @@
 
 **Use it now: [adamcoding.com/daedalus](https://adamcoding.com/daedalus/)** - nothing to install, and everything you type stays in your browser.
 
-A web wizard for building your own CoreOS with bootc: the whole system is one image, updates replace it in one step, and you can roll back. The base images are Fedora and CentOS bootc, and it also writes a Butane config for stock Fedora CoreOS. Configure packages, users, extensions, firewall rules, and branding through a visual interface - download a Containerfile and build script that produce a ready-to-boot qcow2 disk image.
+> I work on CoreOS at Red Hat, but Daedalus is a hobby project that I build in my free time. It is not an official Red Hat or Fedora project, and neither of them endorses or supports it.
+
+Daedalus is a tool, not an operating system. It writes the Containerfile, build script and Butane YAML that you would otherwise write by hand. The system itself is the work of the Fedora, CentOS and bootc projects.
+
+A web wizard for building your own Linux image with bootc: the whole system is one image, updates replace it in one step, and you can roll back. It starts from the Fedora and CentOS bootc images, and also writes a Butane config for Fedora CoreOS. Configure packages, users, extensions, firewall rules, and branding through a visual interface - download a Containerfile and build script that produce a ready-to-boot qcow2 disk image.
 
 ![Daedalus - Extensions step with Containerfile preview](docs/screenshot.png)
 
@@ -161,6 +165,16 @@ React + Vite, plain CSS, no backend. Everything runs client-side.
 - [Butane specification](https://coreos.github.io/ignition/butane/) — config format for Ignition first-boot provisioning
 - [Fedora CoreOS docs](https://docs.fedoraproject.org/en-US/fedora-coreos/) — getting started, provisioning, updates
 - [Fedora bootc images](https://quay.io/organization/fedora) — official base images on Quay.io
+
+## Logo
+
+By default, your system keeps the branding of the base image and its packages. Daedalus never adds its own.
+
+A logo uploaded in the Branding step is shown on the boot screen and on the GNOME login screen. It is saved as `logo.png` in the download, and has to stay next to the Containerfile. For the boot screen, the build installs Plymouth and rebuilds the initramfs.
+
+## Trademarks
+
+Fedora, CentOS, CoreOS and Red Hat are trademarks of Red Hat, LLC or its subsidiaries. They are used here only to say what Daedalus works with.
 
 ## License
 

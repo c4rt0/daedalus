@@ -20,6 +20,11 @@ export default function BaseImageStep() {
     <div className="step">
       <h2>Base Image</h2>
       <p className="step-description">
+        Daedalus is a tool, not an operating system. It writes the build files
+        for you, so you don't have to do it by hand. The system itself is the
+        work of the people behind the base image you choose.
+      </p>
+      <p className="step-description">
         Choose the foundation OS for your image. This determines the
         package manager, available packages, and update cadence.
       </p>

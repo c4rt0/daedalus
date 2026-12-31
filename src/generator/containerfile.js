@@ -1,5 +1,6 @@
 import { extensionRepo } from '../data/extensions.js'
 import { updatesAutomatically } from '../utils/imageAddress.js'
+import { hasLogoImage } from '../utils/logo.js'
 import { parseSshKeys } from '../utils/sshKeys.js'
 import { installConfigFiles } from './install.js'
 import { hasWifi, kernelArgs, networkKeyfiles } from './network.js'
@@ -25,6 +26,7 @@ export function generateContainerfile(config) {
     generateExtensions(config),
     generateMotd(config),
     generateLogoText(config),
+    generateLogoImage(config),
   ]
 
   return sections.filter(Boolean).join('\n\n') + '\n'
@@ -100,6 +102,8 @@ function generatePackages(config) {
   if (hasFirewallRules(config)) allPkgs.push('firewalld')
   // The base images leave out the firmware for Intel cards. Its package names differ per release.
   if (hasWifi(config)) allPkgs.push('NetworkManager-wifi', "'iwl*-firmware'")
+  // The base images have no boot screen.
+  if (hasLogoImage(config)) allPkgs.push('plymouth', 'plymouth-system-theme')
   if (!allPkgs.length) return null
 
   const unique = [...new Set(allPkgs)].sort()
@@ -328,6 +332,27 @@ function generateLogoText(config) {
     return `    echo '${escapeShell(line)}' ${op} /etc/issue.d/logo.issue`
   })
   return `RUN mkdir -p /etc/issue.d && \\\n${echoLines.join(' && \\\n')}`
+}
+
+function generateLogoImage(config) {
+  if (!hasLogoImage(config)) return null
+  const logo = '/usr/share/pixmaps/custom-logo.png'
+  const schemas = '/usr/share/glib-2.0/schemas'
+  return [
+    `COPY --chmod=644 logo.png ${logo}`,
+    `# GNOME login screen, if it is installed
+RUN if [ -e ${schemas}/org.gnome.login-screen.gschema.xml ]; then \\
+    printf "[org.gnome.login-screen]\\nlogo='${logo}'\\n" > ${schemas}/zz-custom-logo.gschema.override && \\
+    glib-compile-schemas ${schemas}; fi`,
+    // Plymouth steps aside for a serial console unless it is told not to, and build.sh adds one.
+    copyFile('/usr/lib/bootc/kargs.d/60-boot-screen.toml', 'kargs = ["rhgb", "quiet", "plymouth.ignore-serial-consoles"]\n'),
+    // The graphics drivers would add about 150 MB; the firmware's own screen is enough here.
+    `# Boot screen. It starts from the initramfs, so that has to be rebuilt.
+RUN cp ${logo} /usr/share/plymouth/themes/spinner/watermark.png && \\
+    kver=$(ls /usr/lib/modules) && \\
+    dracut --force --omit-drivers "amdgpu radeon nouveau nova_core i915 xe" \\
+    "/usr/lib/modules/$kver/initramfs.img" "$kver"`,
+  ].join('\n\n')
 }
 
 function escapeShell(s) {
