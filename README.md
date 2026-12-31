@@ -50,7 +50,7 @@ Wi-Fi passwords are stored as readable text in the image, so keep such an image 
 
 ## Updates
 
-Enter an image address such as `ghcr.io/your-name/my-os` in the Updates step. The image is built and installed under that name, so installed machines know where to look for updates.
+Enter an image address with your own GitHub name, such as `ghcr.io/your-github-name/my-os`, in the Updates step. Daedalus never publishes anything itself: that happens from your GitHub account. The image is built and installed under that name, so installed machines know where to look for updates.
 
 With a `ghcr.io` address, the download also includes a GitHub workflow that builds and publishes the image on every push and every Monday. The Review step shows how to set it up. For any other registry, run `sudo podman push` yourself after a build.
 

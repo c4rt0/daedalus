@@ -34,7 +34,7 @@ export default function UpdatesStep() {
           <span className="form-hint text-warn">{problem}</span>
         ) : (
           <span className="form-hint">
-            {!address && 'Without an address, the system cannot update itself. With a ghcr.io address you also get a GitHub workflow that rebuilds the image every week.'}
+            {!address && 'Without an address, the system cannot update itself. Use your own GitHub name: the image is published from your account, and you also get a GitHub workflow that rebuilds it every week.'}
             {address && isOnGitHub(state) && 'The download now includes a GitHub workflow that builds and publishes this image every week. The Review step shows how to set it up.'}
             {address && !isOnGitHub(state) && <>Publish the image yourself after each build: <code>sudo podman push {address}</code></>}
           </span>

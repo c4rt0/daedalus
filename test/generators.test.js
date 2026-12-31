@@ -214,6 +214,12 @@ test('install config: written, checked, and not overridden by build.sh', () => {
   }
 })
 
+test('build.sh: a missing qemu-img is reported before the disk is made', () => {
+  const script = generateBuildScript(base)
+  const check = script.indexOf('command -v qemu-img')
+  assert.ok(check > 0 && check < script.indexOf('truncate -s'))
+})
+
 test('build.sh: valid bash with the right login command', () => {
   for (const imageBuilder of ['image-builder', 'bootc-image-builder']) {
     for (const [users, want] of [

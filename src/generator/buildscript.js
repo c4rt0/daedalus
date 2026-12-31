@@ -118,6 +118,11 @@ done`
 
 function diskImageQcow2(rootFs) {
   return `if [ "$DISK_TYPE" = "qcow2" ]; then
+  if ! command -v qemu-img &>/dev/null; then
+    error "qemu-img is not installed. Install it with: sudo dnf install qemu-img"
+    exit 1
+  fi
+
   info "Generating qcow2 disk image..."
   mkdir -p ./output/qcow2
   DISK_RAW="./output/qcow2/disk.raw"

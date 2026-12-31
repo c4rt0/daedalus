@@ -13,7 +13,7 @@ export function imageAddressProblem(text) {
   if (!text?.trim()) return null
   const { host, path, tag } = parse(text)
   if (!HOST.test(host)) return 'Start with the registry, for example ghcr.io.'
-  if (host === 'ghcr.io' && path.length < 2) return 'Add your GitHub name and an image name: ghcr.io/your-name/my-os'
+  if (host === 'ghcr.io' && path.length < 2) return 'Add your GitHub name and an image name: ghcr.io/your-github-name/my-os'
   if (!path.length || !path.every(p => PATH_PART.test(p))) return 'Use letters, digits, dots and dashes in each part of the name.'
   if (!TAG.test(tag)) return 'The part after ":" is not a valid tag.'
   return null

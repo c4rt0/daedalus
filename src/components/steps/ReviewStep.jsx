@@ -183,8 +183,8 @@ export default function ReviewStep() {
             (e.g. <code>~/my-os/</code>).
           </li>
           <li>
-            <strong>Install Podman</strong> if you don't have it:
-            <pre>sudo dnf install podman</pre>
+            <strong>Install Podman and qemu-img</strong> if you don't have them:
+            <pre>sudo dnf install podman qemu-img</pre>
           </li>
           <li>
             <strong>Run the build script:</strong>
