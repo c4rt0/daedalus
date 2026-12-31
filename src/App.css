@@ -1346,3 +1346,10 @@ button:focus:not(:focus-visible) {
     inset: 5.25rem 1rem auto auto;
   }
 }
+
+.app-footer {
+  max-width: 700px;
+  margin-top: 2rem;
+  font-size: 0.73rem;
+  color: var(--text-muted);
+}

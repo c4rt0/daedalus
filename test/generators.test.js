@@ -13,6 +13,7 @@ import { imageAddress, imageAddressProblem } from '../src/utils/imageAddress.js'
 import { connectionProblems, emptyConnection, validConnections } from '../src/utils/network.js'
 import { packagePresets } from '../src/data/packagePresets.js'
 import { initialState } from '../src/data/initialState.js'
+import { logoFile } from '../src/utils/logo.js'
 import { isChanged, readLink, readSetup, toLink, toSetup } from '../src/utils/setup.js'
 import { canEnable } from '../src/generator/units.js'
 
@@ -341,4 +342,22 @@ test('setup: an opened setup gives the same files', () => {
   const back = readSetup(JSON.parse(JSON.stringify(toSetup(plain))))
   for (const generate of [generateContainerfile, generateBuildScript, generateButane, generateWorkflow]) assert.equal(generate(back), generate(plain))
   assert.ok(isChanged(back) && !isChanged({ ...initialState, currentStep: 3 }))
+})
+
+test('no Daedalus branding ends up in the system', () => {
+  const config = { ...base, logoMode: 'image', logo: 'data:image/png;base64,iVBORw0KGgo=' }
+  assert.ok(!/daedalus/i.test(generateContainerfile(config).replace('kargs.d/50-daedalus.toml', '')))
+})
+
+test('logo image: copied in and used by the boot screen, only when there is one', () => {
+  const config = { ...base, logoMode: 'image', logo: 'data:image/png;base64,iVBORw0KGgo=' }
+  const cf = generateContainerfile(config)
+  assert.match(cf, /^COPY --chmod=644 logo\.png /m)
+  assert.match(cf, /dnf install -y \\\n {4}plymouth \\\n {4}plymouth-system-theme /)
+  assert.ok(cf.indexOf('dnf install') < cf.indexOf('dracut --force'))
+  assert.equal(Buffer.from(logoFile(config)).toString('latin1'), '\x89PNG\r\n\x1a\n')
+  assert.match(generateButane(config), /only in the Containerfile: the logo image/)
+  for (const off of [{ logoMode: 'none' }, { logo: null }, { logo: 'data:image/svg+xml;base64,AA' }]) {
+    assert.ok(!/logo\.png|dracut|plymouth/.test(generateContainerfile({ ...config, ...off })))
+  }
 })

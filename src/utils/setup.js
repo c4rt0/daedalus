@@ -1,5 +1,6 @@
 import { baseImages } from '../data/baseImages.js'
 import { initialState } from '../data/initialState.js'
+import { isPng } from './logo.js'
 import { emptyConnection } from './network.js'
 
 // Saving, opening and sharing a setup. Everything that is read here may come from a stranger.
@@ -74,7 +75,7 @@ export function readSetup(setup, { link = false } = {}) {
     const value = setup.config[field]
     if (value === undefined) continue
     if (field === 'logo') {
-      if (typeof value === 'string' && value.startsWith('data:image/')) config.logo = value
+      if (isPng(value)) config.logo = value
     } else if (LIST_ITEMS[field]) {
       if (Array.isArray(value)) config[field] = value.map(item => conform(item, LIST_ITEMS[field]))
     } else {

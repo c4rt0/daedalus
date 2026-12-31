@@ -5,6 +5,7 @@ import { useWizard } from '../hooks/useWizardState'
 import { generateContainerfile } from '../generator/containerfile'
 import { generateButane } from '../generator/butane'
 import { generateBuildScript } from '../generator/buildscript'
+import { hasLogoImage, logoFile } from '../utils/logo'
 import { generateGitignore, generateWorkflow } from '../generator/workflow'
 
 function dosDateTime() {
@@ -16,7 +17,7 @@ function dosDateTime() {
 
 function downloadZip(files, zipName) {
   const enc = new TextEncoder()
-  const entries = files.map(f => ({ name: enc.encode(f.name), data: enc.encode(f.content) }))
+  const entries = files.map(f => ({ name: enc.encode(f.name), data: typeof f.content === 'string' ? enc.encode(f.content) : f.content }))
   const parts = []
   const centralDir = []
   let offset = 0
@@ -147,6 +148,7 @@ export default function ContainerfilePreview() {
   function downloadAll() {
     const files = tabs.map(t => ({ name: t.filename, content: edits[t.id] ?? generatedMap[t.id] }))
     if (workflow) files.push({ name: '.gitignore', content: generateGitignore() })
+    if (hasLogoImage(state)) files.push({ name: 'logo.png', content: logoFile(state) })
     const name = state.osName
       ? state.osName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-+$/, '')
       : 'daedalus'
