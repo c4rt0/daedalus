@@ -1303,3 +1303,46 @@ button:focus:not(:focus-visible) {
 .form-hint a {
   color: var(--accent);
 }
+
+/* --- Saving and sharing --- */
+.setup-menu {
+  position: fixed;
+  inset: 3.75rem 1.5rem auto auto;
+  width: min(20rem, calc(100vw - 2rem));
+  padding: 1rem;
+  background: var(--bg-surface);
+  color: var(--text);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+}
+
+.setup-menu:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.setup-menu .form-hint {
+  margin-top: 0;
+}
+
+.setup-status {
+  min-height: 1.2rem;
+  font-size: 0.8rem;
+  color: var(--success);
+}
+
+.setup-notice {
+  max-width: 700px;
+}
+
+.setup-notice p {
+  margin-bottom: 0.6rem;
+}
+
+/* The header is taller where its subtitle wraps */
+@media (max-width: 900px) {
+  .setup-menu {
+    inset: 5.25rem 1rem auto auto;
+  }
+}

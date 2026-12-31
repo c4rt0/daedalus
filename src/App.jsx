@@ -3,6 +3,8 @@ import { WizardProvider, useWizard } from './hooks/useWizardState'
 import Wizard from './components/Wizard'
 import StepIndicator from './components/StepIndicator'
 import ContainerfilePreview from './components/ContainerfilePreview'
+import SetupMenu from './components/SetupMenu'
+import SetupNotice from './components/SetupNotice'
 import './App.css'
 
 const SNARKY_MESSAGES = [
@@ -39,11 +41,12 @@ function App() {
             <img src={`${import.meta.env.BASE_URL}logo.svg`} alt="" className="app-logo" />
             <div>
               <h1>daedalus</h1>
-              <span className="app-subtitle">forge your bootable OS</span>
+              <span className="app-subtitle">forge your own CoreOS</span>
             </div>
           </div>
           <div className="header-right">
             {snark && <span className="snark-message">{snark}</span>}
+            <SetupMenu />
             <a
               href="https://github.com/c4rt0/daedalus"
               target="_blank"
@@ -71,7 +74,7 @@ function App() {
 }
 
 function AppMain() {
-  const { state, dispatch } = useWizard()
+  const { state, dispatch, loadCount } = useWizard()
 
   function goTo(step) {
     dispatch({ type: 'SET_STEP', payload: step })
@@ -83,10 +86,12 @@ function AppMain() {
         <StepIndicator currentStep={state.currentStep} onStepClick={goTo} />
       </aside>
       <div className="wizard-pane">
+        <SetupNotice />
         <Wizard />
       </div>
       <div className="preview-pane">
-        <ContainerfilePreview />
+        {/* A new key drops edits that were made to the previous setup's files */}
+        <ContainerfilePreview key={loadCount} />
       </div>
     </main>
   )
