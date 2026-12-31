@@ -1,8 +1,10 @@
 import { DEFAULT_ROOT_FS, installConfigFiles } from './install.js'
+import { imageAddress } from '../utils/imageAddress.js'
 import { parseSshKeys } from '../utils/sshKeys.js'
 
 export function generateBuildScript(config) {
-  const tag = config.hostname || 'my-os'
+  // An installed system looks for updates at the name it was installed from.
+  const image = imageAddress(config) || `localhost/${(config.hostname || 'my-os').toLowerCase()}:latest`
   const login = loginUser(config)
 
   const imageBuilder = config.imageBuilder || 'image-builder'
@@ -10,7 +12,7 @@ export function generateBuildScript(config) {
   const rootFs = installConfigFiles(config).length ? null : DEFAULT_ROOT_FS
 
   const sections = [
-    header(tag),
+    header(image),
     colorHelpers(),
     prerequisites(),
     buildImage(),
@@ -29,11 +31,11 @@ function loginUser(config) {
   return user?.name
 }
 
-function header(tag) {
+function header(image) {
   return `#!/bin/bash
 set -euo pipefail
 
-IMAGE_TAG="${tag}"
+IMAGE="${image}"
 REAL_UID=\${SUDO_UID:-$(id -u)}
 REAL_GID=\${SUDO_GID:-$(id -g)}`
 }
@@ -54,9 +56,9 @@ fi`
 }
 
 function buildImage() {
-  return `info "Building container image '$IMAGE_TAG'..."
-sudo podman build --net=host -t "$IMAGE_TAG" .
-success "Image '$IMAGE_TAG' built successfully"`
+  return `info "Building container image '$IMAGE'..."
+sudo podman build --net=host -t "$IMAGE" .
+success "Image '$IMAGE' built successfully"`
 }
 
 function formatSelection(imageBuilder) {
@@ -81,7 +83,7 @@ do
     4) DISK_TYPE="vmdk"; break;;
     5) DISK_TYPE="vhd"; break;;
     6) DISK_TYPE="gce"; break;;
-    7) success "Skipping disk image generation. Your container image is ready as '$IMAGE_TAG'."
+    7) success "Skipping disk image generation. Your container image is ready as '$IMAGE'."
        exit 0;;
     *) echo "Invalid choice, try again.";;
   esac
@@ -107,7 +109,7 @@ do
     3) DISK_TYPE="vmdk"; break;;
     4) DISK_TYPE="vhd"; break;;
     5) DISK_TYPE="gce"; break;;
-    6) success "Skipping disk image generation. Your container image is ready as '$IMAGE_TAG'."
+    6) success "Skipping disk image generation. Your container image is ready as '$IMAGE'."
        exit 0;;
     *) echo "Invalid choice, try again.";;
   esac
@@ -116,6 +118,11 @@ done`
 
 function diskImageQcow2(rootFs) {
   return `if [ "$DISK_TYPE" = "qcow2" ]; then
+  if ! command -v qemu-img &>/dev/null; then
+    error "qemu-img is not installed. Install it with: sudo dnf install qemu-img"
+    exit 1
+  fi
+
   info "Generating qcow2 disk image..."
   mkdir -p ./output/qcow2
   DISK_RAW="./output/qcow2/disk.raw"
@@ -125,7 +132,7 @@ function diskImageQcow2(rootFs) {
     --security-opt label=type:unconfined_t \\
     -v /var/lib/containers/storage:/var/lib/containers/storage \\
     -v ./output:/output \\
-    "localhost/$IMAGE_TAG" \\
+    "$IMAGE" \\
     bootc install to-disk --via-loopback \\
       --wipe \\
 ${rootFs ? `      --filesystem ${rootFs} \\\n` : ''}      --generic-image \\
@@ -151,7 +158,7 @@ function diskImageOther(imageBuilder, rootFs) {
     -v ./output:/output \\
     quay.io/centos-bootc/bootc-image-builder:latest \\
     ${rootFs ? `--rootfs ${rootFs} ` : ''}--type "$DISK_TYPE" \\
-    "localhost/$IMAGE_TAG"
+    "$IMAGE"
 
   sudo chown -R "$REAL_UID:$REAL_GID" ./output
 fi`
@@ -161,9 +168,9 @@ fi`
   info "Generating $DISK_TYPE disk image..."
   mkdir -p ./output
 
-  BOOTC_ARGS="--bootc-ref localhost/$IMAGE_TAG --bootc-default-fs xfs"
+  BOOTC_ARGS="--bootc-ref $IMAGE --bootc-default-fs xfs"
   if [ "$DISK_TYPE" = "bootc-installer" ]; then
-    BOOTC_ARGS="--bootc-ref localhost/$IMAGE_TAG --bootc-installer-payload-ref localhost/$IMAGE_TAG --bootc-default-fs xfs"
+    BOOTC_ARGS="--bootc-ref $IMAGE --bootc-installer-payload-ref $IMAGE --bootc-default-fs xfs"
   fi
 
   sudo podman run --rm -it --privileged --net=host \\

@@ -32,6 +32,8 @@ const initialState = {
   updateStrategy: 'enabled',
   updateOnBootSec: '1h',
   updateInterval: '8h',
+  updateApply: 'restart',
+  imageAddress: '',
   // Networking
   networkConfig: [],
   // Kernel arguments and bootc install config

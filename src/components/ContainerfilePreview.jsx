@@ -5,6 +5,7 @@ import { useWizard } from '../hooks/useWizardState'
 import { generateContainerfile } from '../generator/containerfile'
 import { generateButane } from '../generator/butane'
 import { generateBuildScript } from '../generator/buildscript'
+import { generateGitignore, generateWorkflow } from '../generator/workflow'
 
 function dosDateTime() {
   const d = new Date()
@@ -89,6 +90,7 @@ export default function ContainerfilePreview() {
   const containerfile = generateContainerfile(state)
   const butane = generateButane(state)
   const buildScript = generateBuildScript(state)
+  const workflow = generateWorkflow(state)
 
   const hasButane = butane.trim() !== ''
 
@@ -96,9 +98,10 @@ export default function ContainerfilePreview() {
     { id: 'containerfile', label: 'Containerfile', language: 'dockerfile', filename: 'Containerfile' },
     ...(hasButane ? [{ id: 'butane', label: 'Butane (FCOS)', language: 'yaml', filename: 'config.bu' }] : []),
     { id: 'build', label: 'build.sh', language: 'bash', filename: 'build.sh' },
+    ...(workflow ? [{ id: 'workflow', label: 'GitHub workflow', language: 'yaml', filename: '.github/workflows/build.yml' }] : []),
   ]
 
-  const generatedMap = { containerfile, butane, build: buildScript }
+  const generatedMap = { containerfile, butane, build: buildScript, workflow }
   const generated = generatedMap[activeTab] || containerfile
   const content = edits[activeTab] !== undefined ? edits[activeTab] : generated
   const isModified = edits[activeTab] !== undefined && edits[activeTab] !== generated
@@ -142,11 +145,8 @@ export default function ContainerfilePreview() {
   }
 
   function downloadAll() {
-    const files = [
-      { name: 'Containerfile', content: edits.containerfile !== undefined ? edits.containerfile : containerfile },
-      { name: 'build.sh', content: edits.build !== undefined ? edits.build : buildScript },
-    ]
-    if (hasButane) files.push({ name: 'config.bu', content: edits.butane !== undefined ? edits.butane : butane })
+    const files = tabs.map(t => ({ name: t.filename, content: edits[t.id] ?? generatedMap[t.id] }))
+    if (workflow) files.push({ name: '.gitignore', content: generateGitignore() })
     const name = state.osName
       ? state.osName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-+$/, '')
       : 'daedalus'

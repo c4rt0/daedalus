@@ -1,6 +1,7 @@
 import { useWizard } from '../../hooks/useWizardState'
 import { installConfigFiles } from '../../generator/install'
 import { kernelArgs } from '../../generator/network'
+import { imageAddress, isOnGitHub, updatesAutomatically } from '../../utils/imageAddress'
 import { isKarg, validConnections } from '../../utils/network'
 import { parseSshKeys } from '../../utils/sshKeys'
 
@@ -14,6 +15,7 @@ export default function ReviewStep() {
   const connections = validConnections(state)
   const leftOut = state.networkConfig.length - connections.length
   const args = kernelArgs(state)
+  const address = imageAddress(state)
 
   return (
     <div className="step">
@@ -158,6 +160,12 @@ export default function ReviewStep() {
           </ReviewSection>
         )}
 
+        <ReviewSection title="Updates">
+          {address
+            ? <div>{updatesAutomatically(state) ? 'Automatic' : 'Manual'}, from <code>{address}</code></div>
+            : <div>Off: there is no image address in the Updates step.</div>}
+        </ReviewSection>
+
         {state.motd && (
           <ReviewSection title="MOTD">
             <pre className="review-motd">{state.motd}</pre>
@@ -175,8 +183,8 @@ export default function ReviewStep() {
             (e.g. <code>~/my-os/</code>).
           </li>
           <li>
-            <strong>Install Podman</strong> if you don't have it:
-            <pre>sudo dnf install podman</pre>
+            <strong>Install Podman and qemu-img</strong> if you don't have them:
+            <pre>sudo dnf install podman qemu-img</pre>
           </li>
           <li>
             <strong>Run the build script:</strong>
@@ -188,6 +196,8 @@ export default function ReviewStep() {
             </span>
           </li>
         </ol>
+
+        {isOnGitHub(state) && <PublishSteps state={state} address={address} />}
 
         <div className="troubleshoot-section">
           <h4>Troubleshooting</h4>
@@ -231,5 +241,58 @@ function ReviewSection({ title, children }) {
       <h4>{title}</h4>
       {children}
     </div>
+  )
+}
+
+function PublishSteps({ state, address }) {
+  const [, owner, ...rest] = address.replace(/:[^:/]*$/, '').split('/')
+  const repo = rest.join('-')
+  const hasPassword = state.users.some(u => u.name && u.passwordHash) ||
+    validConnections(state).some(c => c.password)
+
+  return (
+    <>
+      <h3>Turn on updates</h3>
+      {hasPassword && (
+        <div className="warning-banner">
+          <strong>Keep the repository and the image private.</strong> Your
+          files contain a password hash or a Wi-Fi password.
+        </div>
+      )}
+      <ol>
+        <li>
+          <strong>Create an empty {hasPassword ? 'private ' : ''}repository</strong> named <code>{repo}</code> on{' '}
+          <a href="https://github.com/new" target="_blank" rel="noopener">GitHub</a>, then
+          run this in the folder with your files:
+          <pre>{`git init -b main
+git add .
+git commit -m "My OS"
+git remote add origin https://github.com/${owner}/${repo}.git
+git push -u origin main`}</pre>
+          <span className="form-hint">
+            GitHub builds and publishes the image now, after every change you
+            push, and every Monday.
+          </span>
+        </li>
+        <li>
+          <strong>Let your machines download it.</strong> GitHub keeps a new image private.
+          {!hasPassword && (
+            <> Either make it public under Packages, Package settings, Change visibility. Or keep
+              it private and give the machine access:</>
+          )}
+          {hasPassword && <> Give each machine access:</>}
+          <pre>sudo podman login --authfile /etc/ostree/auth.json ghcr.io</pre>
+          <span className="form-hint">
+            Run this on the machine. Use your GitHub name, and as the password a{' '}
+            <a href="https://github.com/settings/tokens" target="_blank" rel="noopener">classic token</a> that
+            only has <code>read:packages</code>.
+          </span>
+        </li>
+        <li>
+          <strong>Check it</strong> on the machine:
+          <pre>sudo bootc upgrade --check</pre>
+        </li>
+      </ol>
+    </>
   )
 }

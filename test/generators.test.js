@@ -8,6 +8,8 @@ import { gunzipSync } from 'node:zlib'
 import { generateButane } from '../src/generator/butane.js'
 import { generateContainerfile } from '../src/generator/containerfile.js'
 import { generateBuildScript } from '../src/generator/buildscript.js'
+import { generateWorkflow } from '../src/generator/workflow.js'
+import { imageAddress, imageAddressProblem } from '../src/utils/imageAddress.js'
 import { connectionProblems, emptyConnection, validConnections } from '../src/utils/network.js'
 import { packagePresets } from '../src/data/packagePresets.js'
 import { canEnable } from '../src/generator/units.js'
@@ -212,6 +214,12 @@ test('install config: written, checked, and not overridden by build.sh', () => {
   }
 })
 
+test('build.sh: a missing qemu-img is reported before the disk is made', () => {
+  const script = generateBuildScript(base)
+  const check = script.indexOf('command -v qemu-img')
+  assert.ok(check > 0 && check < script.indexOf('truncate -s'))
+})
+
 test('build.sh: valid bash with the right login command', () => {
   for (const imageBuilder of ['image-builder', 'bootc-image-builder']) {
     for (const [users, want] of [
@@ -225,4 +233,52 @@ test('build.sh: valid bash with the right login command', () => {
       assert.ok(!script.includes('root@localhost'))
     }
   }
+})
+
+const TIMER = 'bootc-fetch-apply-updates.timer'
+
+test('updates: without an address, or set to manual, the timer is turned off', () => {
+  for (const config of [
+    { updateStrategy: 'enabled' },
+    { updateStrategy: 'custom', imageAddress: 'ghcr.io/me' },
+    { updateStrategy: 'disabled', imageAddress: 'ghcr.io/me/os' },
+  ]) {
+    const cf = generateContainerfile({ ...base, ...config })
+    assert.ok(cf.includes(`RUN systemctl disable ${TIMER}`))
+    assert.ok(!cf.includes(`enable ${TIMER}`))
+  }
+})
+
+test('updates: a custom schedule replaces the default one', () => {
+  const config = { ...base, imageAddress: 'ghcr.io/me/os', updateStrategy: 'custom', updateOnBootSec: '15min', updateInterval: '24h' }
+  const cf = generateContainerfile(config)
+  assert.ok(cf.includes('[Timer]\nOnBootSec=\nOnBootSec=15min\nOnUnitInactiveSec=24h\nEOF'))
+  assert.ok(cf.includes(`RUN systemctl enable ${TIMER}`))
+  assert.ok(!cf.includes('.service.d'))
+  assert.ok(generateContainerfile({ ...config, updateApply: 'wait' }).includes('ExecStart=\nExecStart=/usr/bin/bootc upgrade --quiet\n'))
+})
+
+test('updates: the image is built, installed and published under one name', () => {
+  const config = { ...base, hostname: 'MyHost', imageAddress: 'https://ghcr.io/Me/My-OS' }
+  assert.match(generateBuildScript(config), /^IMAGE="ghcr\.io\/me\/my-os:latest"$/m)
+  assert.match(generateWorkflow(config), /^ {2}IMAGE: ghcr\.io\/me\/my-os:latest$/m)
+  assert.match(generateBuildScript({ ...config, imageAddress: '' }), /^IMAGE="localhost\/myhost:latest"$/m)
+  for (const imageAddress of ['', 'quay.io/me/os']) assert.equal(generateWorkflow({ ...config, imageAddress }), null)
+})
+
+test('updates: image addresses are checked', () => {
+  for (const [text, want] of [
+    ['ghcr.io/me/os', 'ghcr.io/me/os:latest'],
+    [' docker://quay.io/me/os:V1.2 ', 'quay.io/me/os:V1.2'],
+    ['registry.lan:5000/os', 'registry.lan:5000/os:latest'],
+    ['registry.lan:5000/a/b_c:x', 'registry.lan:5000/a/b_c:x'],
+  ]) {
+    assert.equal(imageAddress({ imageAddress: text }), want)
+    assert.equal(imageAddressProblem(text), null)
+  }
+  for (const text of ['my-os', 'me/os', 'ghcr.io', 'ghcr.io/me', 'ghcr.io/me/', 'ghcr.io/me/os:', 'ghcr.io/me/os"$(x)', 'ghcr.io/me/o s', 'ghcr.io/me/os@sha256:ab']) {
+    assert.equal(imageAddress({ imageAddress: text }), null, text)
+    assert.ok(imageAddressProblem(text), text)
+  }
+  assert.equal(imageAddressProblem(''), null)
 })

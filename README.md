@@ -9,7 +9,7 @@ A web wizard for building custom bootable Linux images. Configure packages, user
 ## What it does
 
 1. Walk through 12 steps: Base Image, Identity, Users, Packages, Config, Networking, Branding, Systemd, Kernel & Install, Updates, Extensions, Review
-2. Download the generated files as a zip (Containerfile + build.sh, plus config.bu for Fedora CoreOS installs)
+2. Download the generated files as a zip (Containerfile + build.sh, plus config.bu for Fedora CoreOS installs and a GitHub workflow for updates)
 3. Run `./build.sh` - it builds the container and creates a bootable disk image
 4. Boot in QEMU, import into Proxmox, or write to USB
 
@@ -47,6 +47,17 @@ Users and SSH keys are baked into the container image via `useradd` + `~/.ssh/au
 | Root filesystem and other install options | `/usr/lib/bootc/install/*.toml` | not used |
 
 Wi-Fi passwords are stored as readable text in the image, so keep such an image private.
+
+## Updates
+
+Enter an image address with your own GitHub name, such as `ghcr.io/your-github-name/my-os`, in the Updates step. Daedalus never publishes anything itself: that happens from your GitHub account. The image is built and installed under that name, so installed machines know where to look for updates.
+
+With a `ghcr.io` address, the download also includes a GitHub workflow that builds and publishes the image on every push and every Monday. The Review step shows how to set it up. For any other registry, run `sudo podman push` yourself after a build.
+
+- The Automatic setting restarts the machine as soon as an update is ready. Use Custom schedule to wait for the next restart instead.
+- Without an address, or with Manual, the update timer is turned off.
+- To go back to the previous version: `sudo bootc rollback`, then restart.
+- If your files contain a password hash or a Wi-Fi password, keep both the repository and the image private.
 
 ## Supported base images
 
