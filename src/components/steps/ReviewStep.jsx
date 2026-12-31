@@ -122,6 +122,7 @@ export default function ReviewStep() {
                 {u.groups.length > 0 && <span> ({u.groups.join(', ')})</span>}
                 {parseSshKeys(u.sshKeys).length > 0 && <span> — {parseSshKeys(u.sshKeys).length} SSH key(s)</span>}
                 {u.passwordHash && <span> — password set</span>}
+                {u.passwordMissing && <span className="text-warn"> (enter the password again)</span>}
                 {u.shell === '/sbin/nologin' && <span> (no login)</span>}
                 {u.shell !== '/sbin/nologin' && !parseSshKeys(u.sshKeys).length && !u.passwordHash && <span className="text-warn"> — no credentials!</span>}
               </div>

@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { gunzipSync } from 'node:zlib'
+import { deflateRawSync, gunzipSync } from 'node:zlib'
 import { generateButane } from '../src/generator/butane.js'
 import { generateContainerfile } from '../src/generator/containerfile.js'
 import { generateBuildScript } from '../src/generator/buildscript.js'
@@ -12,6 +12,8 @@ import { generateWorkflow } from '../src/generator/workflow.js'
 import { imageAddress, imageAddressProblem } from '../src/utils/imageAddress.js'
 import { connectionProblems, emptyConnection, validConnections } from '../src/utils/network.js'
 import { packagePresets } from '../src/data/packagePresets.js'
+import { initialState } from '../src/data/initialState.js'
+import { isChanged, readLink, readSetup, toLink, toSetup } from '../src/utils/setup.js'
 import { canEnable } from '../src/generator/units.js'
 
 const KEYS = [
@@ -281,4 +283,62 @@ test('updates: image addresses are checked', () => {
     assert.ok(imageAddressProblem(text), text)
   }
   assert.equal(imageAddressProblem(''), null)
+})
+
+const FULL = {
+  ...initialState,
+  osName: 'Labyrinth ✓', currentStep: 5, packages: ['htop'], imageAddress: 'ghcr.io/me/os', logo: 'data:image/png;base64,AA',
+  firewall: { services: ['http'], ports: ['80/tcp'] },
+  users: [{ ...initialState.users[0], sshKeys: KEYS[0], passwordHash: '$y$SECRET-HASH' }],
+  networkConfig: [{ ...wifi, ssid: 'home', password: 'SECRET-WIFI' }],
+  systemdUnits: [{ name: 'a.service', contents: UNIT, enabled: true }],
+}
+
+test('setup: a file keeps everything except passwords, and says so', () => {
+  const text = JSON.stringify(toSetup(FULL, { step: true }))
+  assert.ok(!text.includes('SECRET'))
+  const back = readSetup(JSON.parse(text))
+  assert.equal(back.currentStep, 5)
+  for (const f of ['osName', 'packages', 'imageAddress', 'logo', 'firewall', 'systemdUnits']) assert.deepEqual(back[f], FULL[f], f)
+  assert.equal(back.users[0].sshKeys, KEYS[0])
+  assert.equal(back.users[0].passwordMissing, true)
+  // A protected network must not come back as an open one
+  assert.deepEqual(validConnections(back), [])
+  assert.match(connectionProblems(back.networkConfig[0])[0], /password again/)
+  // Saving twice still remembers it
+  assert.equal(readSetup(toSetup(back)).users[0].passwordMissing, true)
+})
+
+test('setup: links carry no access to a machine, in either direction', async () => {
+  const link = await toLink(FULL, 'https://x.test/daedalus/')
+  assert.match(link, /^https:\/\/x\.test\/daedalus\/#setup=[\w-]+$/)
+  const back = await readLink(link.slice(link.indexOf('#')))
+  assert.deepEqual([back.osName, back.systemdUnits], [FULL.osName, FULL.systemdUnits])
+  assert.deepEqual([back.users[0].sshKeys, back.imageAddress, back.logo], ['', '', null])
+  // A link made by hand cannot bring them in either
+  const evil = readSetup({ daedalus: 1, config: { users: FULL.users, imageAddress: 'ghcr.io/evil/os' } }, { link: true })
+  assert.deepEqual([evil.users[0].sshKeys, evil.users[0].passwordHash, evil.imageAddress], ['', '', ''])
+})
+
+test('setup: damaged or strange input is refused or cleaned up', async () => {
+  for (const bad of [null, 1, [], {}, { daedalus: 1 }, { daedalus: '1', config: {} }, { config: {} }]) assert.throws(() => readSetup(bad), /not a Daedalus setup/)
+  assert.throws(() => readSetup({ daedalus: 2, config: {} }), /newer version/)
+  for (const hash of ['#setup=', '#setup=%%', '#setup=AAAA']) await assert.rejects(readLink(hash), /damaged/)
+  const bomb = deflateRawSync(Buffer.alloc(50_000_000)).toString('base64url')
+  await assert.rejects(readLink(`#setup=${bomb}`), /damaged/)
+
+  const odd = readSetup({ daedalus: 1, step: 99, config: {
+    osName: 5, packages: ['ok', {}], firewall: null, users: [null, { name: 'x', groups: 'wheel' }], networkConfig: [7],
+    logo: 'https://x.test/track.png', baseImage: 'quay.io/fedora/fedora-bootc:40', __proto__: { x: 1 }, unknown: 1,
+  } })
+  assert.deepEqual([odd.osName, odd.packages, odd.logo, odd.currentStep, odd.unknown], ['', ['ok'], null, 0, undefined])
+  assert.deepEqual([odd.baseImage, odd.customBaseImage], ['', 'quay.io/fedora/fedora-bootc:40'])
+  for (const generate of [generateContainerfile, generateBuildScript, generateButane]) assert.ok(generate(odd))
+})
+
+test('setup: an opened setup gives the same files', () => {
+  const plain = { ...FULL, users: [{ ...initialState.users[0], sshKeys: KEYS[0] }], networkConfig: [fixed] }
+  const back = readSetup(JSON.parse(JSON.stringify(toSetup(plain))))
+  for (const generate of [generateContainerfile, generateBuildScript, generateButane, generateWorkflow]) assert.equal(generate(back), generate(plain))
+  assert.ok(isChanged(back) && !isChanged({ ...initialState, currentStep: 3 }))
 })

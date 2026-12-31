@@ -2,7 +2,7 @@
 
 **Use it now: [adamcoding.com/daedalus](https://adamcoding.com/daedalus/)** - nothing to install, and everything you type stays in your browser.
 
-A web wizard for building custom bootable Linux images. Configure packages, users, extensions, firewall rules, and branding through a visual interface - download a Containerfile and build script that produce a ready-to-boot qcow2 disk image.
+A web wizard for building your own CoreOS with bootc: the whole system is one image, updates replace it in one step, and you can roll back. The base images are Fedora and CentOS bootc, and it also writes a Butane config for stock Fedora CoreOS. Configure packages, users, extensions, firewall rules, and branding through a visual interface - download a Containerfile and build script that produce a ready-to-boot qcow2 disk image.
 
 ![Daedalus - Extensions step with Containerfile preview](docs/screenshot.png)
 
@@ -12,6 +12,19 @@ A web wizard for building custom bootable Linux images. Configure packages, user
 2. Download the generated files as a zip (Containerfile + build.sh, plus config.bu for Fedora CoreOS installs and a GitHub workflow for updates)
 3. Run `./build.sh` - it builds the container and creates a bootable disk image
 4. Boot in QEMU, import into Proxmox, or write to USB
+
+You need Linux with `podman` and `qemu-img` for step 3: `sudo dnf install podman qemu-img`
+
+## Saving and sharing a setup
+
+Your setup is kept in your browser, so a refresh loses nothing. The Setup menu can also save it to a file, open a file, or copy a link that holds the whole setup. The link is never sent to the server: the setup sits after the `#`, which browsers keep to themselves.
+
+| | Browser and file | Link |
+|---|---|---|
+| Password hashes and Wi-Fi passwords | never saved | never saved |
+| SSH keys, image address, logo | saved | left out |
+
+Links leave out SSH keys and the image address because whoever controls those can control the machine. Before you build a setup from someone else, check its base image, package repos and systemd units.
 
 ## Run it locally
 

@@ -37,6 +37,8 @@ export function connectionProblems(conn, others = []) {
   if (conn.type === 'wifi') {
     if (!conn.ssid) problems.push('Enter the Wi-Fi network name.')
     if (new TextEncoder().encode(conn.ssid).length > 32) problems.push('A Wi-Fi network name has at most 32 bytes.')
+    // Without this, a protected network would quietly turn into an open one.
+    if (conn.passwordMissing && !conn.password) problems.push('Enter the Wi-Fi password again: it is never saved.')
     if (conn.password && !/^([\x20-\x7e]{8,63}|[0-9a-fA-F]{64})$/.test(conn.password)) {
       problems.push('A Wi-Fi password has 8 to 63 characters, without accents.')
     }

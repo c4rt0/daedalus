@@ -1,54 +1,13 @@
-import { createContext, useContext, useReducer } from 'react'
-import { baseImages } from '../data/baseImages'
+import { createContext, useCallback, useContext, useEffect, useReducer, useState } from 'react'
+import { initialState } from '../data/initialState'
+import { isChanged, readLink, readSetup, toSetup } from '../utils/setup'
 
 const WizardContext = createContext()
 
-const initialState = {
-  currentStep: 0,
-  baseImage: baseImages[0].url,
-  customBaseImage: '',
-  osName: '',
-  hostname: '',
-  purpose: '',
-  motd: '',
-  logo: null,
-  packages: [],
-  customPackages: '',
-  customRepos: [],
-  timezone: 'UTC',
-  locale: 'en_US.UTF-8',
-  enabledServices: [],
-  firewall: { services: [], ports: [] },
-  // Butane/Ignition — FCOS first-boot provisioning
-  users: [{ name: 'core', sshKeys: '', passwordHash: '', groups: ['wheel'], shell: '/bin/bash', homeDir: '' }],
-  storageFiles: [],
-  storageDirectories: [],
-  storageDisks: [],
-  storageFilesystems: [],
-  storageLuks: [],
-  storageRaid: [],
-  systemdUnits: [],
-  // bootc auto-updates
-  updateStrategy: 'enabled',
-  updateOnBootSec: '1h',
-  updateInterval: '8h',
-  updateApply: 'restart',
-  imageAddress: '',
-  // Networking
-  networkConfig: [],
-  // Kernel arguments and bootc install config
-  kernelArgs: '',
-  rootFs: '',
-  installToml: '',
-  // Build options
-  imageBuilder: 'image-builder',
-  // System extensions (sysexts)
-  extensions: [],
-  customExtensions: '',
-}
-
 function reducer(state, action) {
   switch (action.type) {
+    case 'LOAD_SETUP':
+      return action.payload
     case 'SET_STEP':
       return { ...state, currentStep: action.payload }
     case 'UPDATE_FIELD':
@@ -87,7 +46,9 @@ function reducer(state, action) {
     case 'ADD_USER':
       return { ...state, users: [...state.users, { name: '', sshKeys: '', passwordHash: '', groups: [], shell: '/bin/bash', homeDir: '', ...action.payload }] }
     case 'UPDATE_USER': {
-      const users = state.users.map((u, i) => i === action.index ? { ...u, [action.field]: action.value } : u)
+      const users = state.users.map((u, i) => i === action.index
+        ? { ...u, [action.field]: action.value, ...(action.field === 'passwordHash' && { passwordMissing: false }) }
+        : u)
       return { ...state, users }
     }
     case 'REMOVE_USER':
@@ -111,7 +72,9 @@ function reducer(state, action) {
       return {
         ...state,
         [action.field]: state[action.field].map((item, i) =>
-          i === action.index ? { ...item, [action.key]: action.value } : item),
+          i === action.index
+            ? { ...item, [action.key]: action.value, ...(action.key === 'password' && { passwordMissing: false }) }
+            : item),
       }
     case 'REMOVE_LIST_ITEM':
       return { ...state, [action.field]: state[action.field].filter((_, i) => i !== action.index) }
@@ -120,10 +83,63 @@ function reducer(state, action) {
   }
 }
 
+const STORAGE_KEY = 'daedalus-setup'
+
+// The browser can refuse storage (private windows, full disk). The wizard works without it.
+function restore() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY)
+    return saved ? readSetup(JSON.parse(saved)) : initialState
+  } catch {
+    return initialState
+  }
+}
+
+function autosave(state) {
+  try {
+    if (isChanged(state)) localStorage.setItem(STORAGE_KEY, JSON.stringify(toSetup(state, { step: true })))
+    else localStorage.removeItem(STORAGE_KEY)
+  } catch { /* see restore() */ }
+}
+
 export function WizardProvider({ children }) {
-  const [state, dispatch] = useReducer(reducer, initialState)
+  const [state, dispatch] = useReducer(reducer, undefined, restore)
+  // { kind: 'ask' | 'opened' | 'error', source, setup, text }, shown by SetupNotice
+  const [notice, setNotice] = useState(null)
+  const [loadCount, setLoadCount] = useState(0)
+
+  useEffect(() => autosave(state), [state])
+
+  const load = useCallback((setup, source) => {
+    dispatch({ type: 'LOAD_SETUP', payload: setup })
+    setLoadCount(n => n + 1)
+    setNotice(source === 'reset' ? null : { kind: 'opened', source })
+  }, [])
+
+  // Never replace someone's work without asking.
+  const offer = useCallback((setup, source) => {
+    if (isChanged(state)) setNotice({ kind: 'ask', source, setup })
+    else load(setup, source)
+  }, [state, load])
+
+  useEffect(() => {
+    async function openLink() {
+      const hash = window.location.hash
+      if (!hash.startsWith('#setup=')) return
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      try {
+        offer(await readLink(hash), 'link')
+      } catch (err) {
+        setNotice({ kind: 'error', text: err.message })
+      }
+    }
+    openLink()
+    window.addEventListener('hashchange', openLink)
+    return () => window.removeEventListener('hashchange', openLink)
+  }, [offer])
+
   return (
-    <WizardContext.Provider value={{ state, dispatch }}>
+    <WizardContext.Provider value={{ state, dispatch, notice, setNotice, load, offer, loadCount }}>
       {children}
     </WizardContext.Provider>
   )

@@ -129,9 +129,15 @@ export default function UsersStep() {
               value={user.passwordHash}
               onChange={e => updateUser(i, 'passwordHash', e.target.value)}
             />
-            <span className="form-hint">
-              Leave empty for SSH-only access (recommended)
-            </span>
+            {user.passwordMissing ? (
+              <span className="form-hint text-warn">
+                This user had a password. Passwords are never saved, so enter the hash again.
+              </span>
+            ) : (
+              <span className="form-hint">
+                Leave empty for SSH-only access (recommended)
+              </span>
+            )}
           </div>
 
           <div className="form-group">
