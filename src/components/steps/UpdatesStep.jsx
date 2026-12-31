@@ -1,4 +1,5 @@
 import { useWizard } from '../../hooks/useWizardState'
+import { imageAddress, imageAddressProblem, isOnGitHub } from '../../utils/imageAddress'
 
 export default function UpdatesStep() {
   const { state, dispatch } = useWizard()
@@ -7,14 +8,38 @@ export default function UpdatesStep() {
     dispatch({ type: 'UPDATE_FIELD', field, value })
   }
 
+  const problem = imageAddressProblem(state.imageAddress)
+  const address = imageAddress(state)
+
   return (
     <div className="step">
       <h2>Auto-Updates</h2>
       <p className="step-description">
-        When you push a new version of your container image to a registry,
-        the system can automatically pull and apply it. Updates are staged
-        and applied on reboot.
+        Your machines get updates from a container registry: publish a new
+        image there, and they download it and restart into it.
       </p>
+
+      <div className="form-group">
+        <label htmlFor="image-address">Image address</label>
+        <input
+          id="image-address"
+          type="text"
+          spellCheck={false}
+          autoCapitalize="off"
+          placeholder="ghcr.io/your-github-name/my-os"
+          value={state.imageAddress}
+          onChange={e => update('imageAddress', e.target.value)}
+        />
+        {problem ? (
+          <span className="form-hint text-warn">{problem}</span>
+        ) : (
+          <span className="form-hint">
+            {!address && 'Without an address, the system cannot update itself. With a ghcr.io address you also get a GitHub workflow that rebuilds the image every week.'}
+            {address && isOnGitHub(state) && 'The download now includes a GitHub workflow that builds and publishes this image every week. The Review step shows how to set it up.'}
+            {address && !isOnGitHub(state) && <>Publish the image yourself after each build: <code>sudo podman push {address}</code></>}
+          </span>
+        )}
+      </div>
 
       <div className="form-group">
         <label>Update strategy</label>
@@ -25,8 +50,8 @@ export default function UpdatesStep() {
           >
             <strong>Automatic</strong>
             <span className="image-description">
-              Periodically check for new image versions and apply them.
-              Default: check 1h after boot, then every 8h.
+              Checks 1 hour after boot, then every 8 hours. Restarts the
+              machine as soon as an update is ready.
             </span>
           </button>
 
@@ -36,7 +61,8 @@ export default function UpdatesStep() {
           >
             <strong>Custom schedule</strong>
             <span className="image-description">
-              Automatic updates with a custom check interval.
+              Choose how often to check, and whether the machine may restart
+              by itself.
             </span>
           </button>
 
@@ -46,7 +72,7 @@ export default function UpdatesStep() {
           >
             <strong>Manual</strong>
             <span className="image-description">
-              No automatic updates. Run <code>bootc upgrade --apply</code> when
+              Nothing happens by itself. Run <code>sudo bootc upgrade --apply</code> when
               you're ready.
             </span>
           </button>
@@ -80,6 +106,20 @@ export default function UpdatesStep() {
               <option value="24h">Every 24 hours</option>
             </select>
           </div>
+        </div>
+      )}
+
+      {state.updateStrategy === 'custom' && (
+        <div className="form-group">
+          <label htmlFor="update-apply">When an update is ready</label>
+          <select
+            id="update-apply"
+            value={state.updateApply}
+            onChange={e => update('updateApply', e.target.value)}
+          >
+            <option value="restart">Restart right away</option>
+            <option value="wait">Wait for the next restart</option>
+          </select>
         </div>
       )}
 

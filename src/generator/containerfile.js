@@ -1,4 +1,5 @@
 import { extensionRepo } from '../data/extensions.js'
+import { updatesAutomatically } from '../utils/imageAddress.js'
 import { parseSshKeys } from '../utils/sshKeys.js'
 import { installConfigFiles } from './install.js'
 import { hasWifi, kernelArgs, networkKeyfiles } from './network.js'
@@ -219,16 +220,22 @@ function generateUnits(config) {
 }
 
 function generateAutoUpdates(config) {
-  const strategy = config.updateStrategy
-  if (!strategy || strategy === 'disabled') return null
+  const timer = 'bootc-fetch-apply-updates.timer'
+  // The base images turn the timer on, so leaving it out is not enough.
+  if (!updatesAutomatically(config)) return `RUN systemctl disable ${timer}`
+  if (config.updateStrategy === 'enabled') return `RUN systemctl enable ${timer}`
 
-  if (strategy === 'enabled') {
-    return `RUN systemctl enable bootc-fetch-apply-updates.timer`
+  const dropIn = '/usr/lib/systemd/system/bootc-fetch-apply-updates'
+  const blocks = [
+    // systemd adds times to the ones already set; the empty line clears those first.
+    copyFile(`${dropIn}.timer.d/override.conf`,
+      `[Timer]\nOnBootSec=\nOnBootSec=${config.updateOnBootSec || '1h'}\nOnUnitInactiveSec=${config.updateInterval || '8h'}\n`),
+  ]
+  if (config.updateApply === 'wait') {
+    blocks.push(copyFile(`${dropIn}.service.d/override.conf`,
+      '[Service]\nExecStart=\nExecStart=/usr/bin/bootc upgrade --quiet\n'))
   }
-
-  const onBoot = config.updateOnBootSec || '1h'
-  const interval = config.updateInterval || '8h'
-  return `RUN systemctl enable bootc-fetch-apply-updates.timer && \\\n    mkdir -p /usr/lib/systemd/system/bootc-fetch-apply-updates.timer.d && \\\n    printf '[Timer]\\nOnBootSec=${onBoot}\\nOnUnitInactiveSec=${interval}\\n' \\\n    > /usr/lib/systemd/system/bootc-fetch-apply-updates.timer.d/override.conf`
+  return [...blocks, `RUN systemctl enable ${timer}`].join('\n\n')
 }
 
 function generateExtensions(config) {
